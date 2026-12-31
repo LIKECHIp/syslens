@@ -243,8 +243,10 @@ export const INSTALL_PRESETS = [
 ];
 
 export const CREATOR_CONFIG = {
+  creatorName: 'Opal',
   githubUser: 'LIKECHIp',
   repoUrl: 'https://github.com/LIKECHIp/syslens',
+  webUrl: 'https://syslens-opal.vercel.app/',
   pagesUrl: 'https://likechip.github.io/syslens/',
   zipUrl: 'https://github.com/LIKECHIp/syslens/archive/refs/heads/main.zip',
   issuesUrl: 'https://github.com/LIKECHIp/syslens/issues/new',
