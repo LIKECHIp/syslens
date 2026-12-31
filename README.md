@@ -1,9 +1,13 @@
-# SysLens — Minimal System Monitor, Disk Treemap & Optimizer
+# SysLens by Opal — Minimal System Monitor, Disk Treemap & Optimizer
 
-**Live Web Preview:** https://likechip.github.io/syslens/  
-**Download ZIP:** https://github.com/LIKECHIp/syslens/archive/refs/heads/main.zip
+**Live Website (Google-indexable, non-GitHub URL):** https://syslens-opal.vercel.app/  
+**GitHub Pages Mirror:** https://likechip.github.io/syslens/  
+**Download Source ZIP:** https://github.com/LIKECHIp/syslens/archive/refs/heads/main.zip
 
-**SysLens** is a zero-dependency monochrome system utility combining **WizTree / DaisyDisk** storage treemaps, **System Informer / Activity Monitor** process inspection, **WinUtil / Optimizer** registry tweaks, **BCUninstaller** leftover removal, **UniGetUI**-style bulk software installation (`.EXE` & `.ZIP` bundler), PC Compatibility checks, and an AI API directory.
+**SysLens** (created by **Opal**) is a zero-dependency monochrome system utility combining **WizTree / DaisyDisk** storage treemaps, **System Informer / Activity Monitor** process inspection, **WinUtil / Optimizer** registry tweaks, **BCUninstaller** leftover removal, **UniGetUI**-style bulk software installation (`.EXE` & `.ZIP` bundler), PC Compatibility checks, and an AI API directory.
+
+- **Web Live Mode (in browser):** Reads real browser-exposed hardware telemetry (CPU cores, RAM estimate, WebGL GPU, battery, network speed, storage quota), runs real local folder treemaps, checks PC compatibility, compares Windows vs macOS, generates real `.ps1`/`.sh` install & tweak scripts, and browses the AI API directory.
+- **Full OS Control (open-source files for creators & users):** Download or fork this repo and launch `Start-Windows.bat` or `Start-macOS.command` for real live Registry tweaks, process controls, `C:\` / `/` deep scanning, Recycle Bin deletion, and custom branding — anyone can customize their own version!
 
 ## Support Creator & Suggestions
 - Click **Support Creator** or **Suggestions** in the sidebar footer to star/share the repo or open a pre-filled GitHub Issue (or save locally to `suggestions.jsonl` when running the local server).
