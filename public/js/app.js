@@ -1,0 +1,1113 @@
+// SysLens Application Controller (ES Module, Zero Dependencies)
+import { CREATOR_CONFIG, DEMO_APPS, DEMO_JUNK, DEMO_STARTUP, DEMO_TWEAKS, SOFTWARE_CATALOG, clearEl, el, formatBytes, formatSpeed, makeDemoScan } from './data.js';
+import { scanFileListToTree } from './treemap.js';
+import {
+  renderCleanup,
+  renderCompare,
+  renderGaming,
+  renderHardware,
+  renderInstaller,
+  renderOverview,
+  renderProcesses,
+  renderTreemap,
+  renderTweaks,
+  renderUninstaller,
+} from './views.js';
+import { renderAiRadar, renderCompatibility } from './views-intel.js';
+import { playHudSfx } from './hud-widgets.js';
+
+const TOKEN = document.querySelector('meta[name="syslens-token"]')?.content || '';
+const MAX_HIST = 36;
+
+const state = {
+  route: 'overview',
+  live: false,
+  paused: false,
+  info: null,
+  telemetry: null,
+  history: { cpu: [], ram: [], commit: [], netKbps: [], txKbps: [] },
+  processes: [],
+  totalMemBytes: 0,
+  startupApps: [],
+  tweaks: [],
+  junk: [],
+  installedApps: [],
+  scan: null,
+  scanPath: 'C:\\',
+  scanDepth: 4,
+  scanning: false,
+  treemapStack: [],
+  treemapFilter: null,
+  treemapFullscreen: false,
+  selectedNode: null,
+  procTab: 'procs',
+  procSearch: '',
+  procShowSystem: false,
+  procSort: 'wsBytes',
+  procSortDir: -1,
+  tweakCat: 'All',
+  tweakPreset: 'All',
+  appSearch: '',
+  installerPlatform: 'windows',
+  installerCat: 'All',
+  installerSearch: '',
+  pagefileProfile: 'standard',
+  compatTab: 'games',
+  aiFilter: 'All',
+  aiSearch: '',
+  aiSort: 'tier',
+  aiSortDir: 1,
+  aiExpandedId: null,
+  procSelectedPid: null,
+  tweakBackups: [],
+  sfxEnabled: false,
+  winutilApps: [],
+  dnsProfiles: [],
+  dnsResults: [],
+  dnsLoading: false,
+  logs: [{ ts: new Date().toLocaleTimeString(), tag: 'INIT', msg: 'SysLens initialized.', level: 'ok' }],
+  selectedPkgIds: new Set(['wiztree', 'sysinformer', '7zip']),
+  compareA: 'live-machine',
+  compareB: 'mbp-m4-pro',
+  importedSnapshots: [],
+};
+
+let cleanupFn = null;
+let pollTimer = null;
+
+function toast(msg, type = 'info') {
+  addLog(type === 'err' || type === 'warn' ? 'WARN' : 'SYS', msg, type === 'err' || type === 'warn' ? 'warn' : 'ok');
+  const region = document.getElementById('toast-region');
+  const t = el('div', { class: `toast ${type}`, text: msg });
+  region.appendChild(t);
+  setTimeout(() => { t.style.opacity = '0'; setTimeout(() => t.remove(), 220); }, 3600);
+}
+
+function addLog(tag, msg, level = 'ok') {
+  state.logs.push({ ts: new Date().toLocaleTimeString(), tag, msg, level });
+  if (state.logs.length > 40) state.logs.shift();
+}
+
+function asArr(v) {
+  return Array.isArray(v) ? v : (v ? [v] : []);
+}
+
+async function apiGet(path) {
+  const res = await fetch(path, { cache: 'no-store' });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+async function apiPost(path, body = {}) {
+  const res = await fetch(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-SysLens-Token': TOKEN },
+    body: JSON.stringify(body),
+  });
+  return res.json();
+}
+
+function showConfirm({ title, bodyNodes = [], okText = 'Confirm', okClass = 'btn-danger', checkbox = null }) {
+  return new Promise((resolve) => {
+    const dlg = document.getElementById('confirm-dialog');
+    document.getElementById('confirm-title').textContent = title;
+    const bodyEl = document.getElementById('confirm-body');
+    const optEl = document.getElementById('confirm-options');
+    const okBtn = document.getElementById('confirm-ok-btn');
+    clearEl(bodyEl); clearEl(optEl);
+    for (const n of bodyNodes) bodyEl.appendChild(typeof n === 'string' ? el('p', { text: n }) : n);
+    let cbEl = null;
+    if (checkbox) {
+      cbEl = el('input', { type: 'checkbox', checked: Boolean(checkbox.checked) });
+      optEl.appendChild(el('label', { class: 'row text-sm', style: { cursor: 'pointer' } }, [cbEl, checkbox.label]));
+    }
+    okBtn.textContent = okText;
+    okBtn.className = `btn ${okClass}`;
+    dlg.returnValue = 'cancel';
+    dlg.addEventListener('close', () => {
+      resolve({ ok: dlg.returnValue === 'ok', checked: cbEl ? cbEl.checked : false });
+    }, { once: true });
+    dlg.showModal();
+  });
+}
+
+function showDetailModal(title, bodyNodes, footNodes = []) {
+  const dlg = document.getElementById('detail-dialog');
+  document.getElementById('detail-title').textContent = title;
+  const body = document.getElementById('detail-body');
+  const foot = document.getElementById('detail-foot');
+  clearEl(body); clearEl(foot);
+  bodyNodes.forEach((n) => body.appendChild(n));
+  footNodes.forEach((n) => foot.appendChild(n));
+  if (!dlg.open) dlg.showModal();
+}
+
+function updateChrome() {
+  const badge = document.getElementById('host-badge');
+  const badgeTxt = document.getElementById('host-badge-text');
+  if (state.live) {
+    badge.className = 'status-pill live';
+    badgeTxt.textContent = state.info?.platform === 'macos' ? 'LIVE MACOS' : (state.info?.isAdmin ? 'LIVE WIN · ADMIN' : 'LIVE WINDOWS');
+  } else {
+    badge.className = 'status-pill demo';
+    badgeTxt.textContent = 'DEMO MODE';
+  }
+  const t = state.telemetry;
+  if (t) {
+    document.getElementById('top-cpu').textContent = `${(t.cpu?.usagePct || 0).toFixed(0)}%`;
+    document.getElementById('top-ram').textContent = `${t.memory?.loadPct || 0}%`;
+    document.getElementById('top-commit').textContent = formatBytes(t.memory?.commitTotalBytes || 0, 1);
+    document.getElementById('top-disk').textContent = `${t.drives?.[0]?.usedPct ?? 0}%`;
+    document.getElementById('top-net').textContent = formatSpeed(t.network?.rxBps || 0);
+    document.getElementById('nav-proc-count').textContent = String(t.counts?.processes || state.processes.length);
+  }
+  if (state.info) {
+    document.getElementById('mini-host').textContent = state.info.hostname || 'Local Machine';
+    document.getElementById('mini-os').textContent = state.info.osName || '';
+    document.getElementById('mini-meta').textContent = `${state.info.arch || ''} · ${state.info.cpuCores || 0}T`;
+  }
+  document.querySelectorAll('.nav-item').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.route === state.route);
+  });
+}
+
+function pushTelemetry(t) {
+  state.telemetry = t;
+  const push = (arr, v) => { arr.push(v); if (arr.length > MAX_HIST) arr.shift(); };
+  push(state.history.cpu, t.cpu?.usagePct || 0);
+  push(state.history.ram, t.memory?.loadPct || 0);
+  const comPct = t.memory?.commitLimitBytes > 0 ? (t.memory.commitTotalBytes / t.memory.commitLimitBytes) * 100 : 0;
+  push(state.history.commit, comPct);
+  push(state.history.netKbps, (t.network?.rxBps || 0) / 1024);
+  push(state.history.txKbps, (t.network?.txBps || 0) / 1024);
+  updateChrome();
+}
+
+function loadDemoFallback() {
+  state.live = false;
+  state.info = {
+    platform: 'windows', osName: 'Windows 11 Demo Profile', arch: 'ARM64 / x64',
+    hostname: 'DEMO-PC', cpuName: 'Demo 8-Core CPU', cpuCores: 8, isAdmin: false,
+    gpus: [{ name: 'Demo GPU Adapter', driver: '10.0', dedicatedMB: 4096 }],
+    pagefiles: ['?:\\pagefile.sys (System Managed)'], hasWinget: false, hasBrew: false, uptimeSec: 18420,
+  };
+  const gb = 1024 ** 3;
+  for (let i = 0; i < 16; i++) {
+    pushTelemetry({
+      uptimeSec: 18420 + i * 2,
+      cpu: { usagePct: 18 + Math.sin(i * 0.7) * 9 + Math.random() * 4, cores: 8 },
+      memory: {
+        loadPct: 58 + Math.round(Math.sin(i * 0.4) * 5), totalBytes: 16 * gb, usedBytes: 9.3 * gb, availBytes: 6.7 * gb,
+        commitTotalBytes: 12.1 * gb, commitLimitBytes: 24 * gb, commitPeakBytes: 13.4 * gb, virtualPagefileBytes: 8 * gb,
+        systemCacheBytes: 1.2 * gb, kernelPagedBytes: 0.4 * gb, kernelNonpagedBytes: 0.25 * gb,
+      },
+      gpu: { sharedAvailBytes: 8 * gb },
+      counts: { processes: 142, threads: 1840, handles: 52300 },
+      drives: [{ id: 'C:\\', label: 'Local Disk (Demo)', fs: 'NTFS', totalBytes: 512 * gb, freeBytes: 184 * gb, usedBytes: 328 * gb, usedPct: 64.1 }],
+      network: { iface: 'Wi-Fi', linkMbps: 866, rxBps: 45000 + Math.random() * 90000, txBps: 12000 + Math.random() * 25000 },
+      topPullers: [
+        { pid: 4120, name: 'chrome', wsBytes: 2.1 * gb, privateBytes: 1.8 * gb, cpuSec: 142.3, handles: 1240, threads: 48 },
+        { pid: 8832, name: 'Code', wsBytes: 1.4 * gb, privateBytes: 1.1 * gb, cpuSec: 65.1, handles: 980, threads: 36 },
+        { pid: 2210, name: 'steamwebhelper', wsBytes: 820 * 1024 ** 2, privateBytes: 680 * 1024 ** 2, cpuSec: 18.4, handles: 620, threads: 28 },
+      ],
+    });
+  }
+  state.processes = state.telemetry.topPullers.map((p) => ({ ...p, virtualBytes: p.wsBytes * 2, priority: 'Normal', responding: true, isSystem: false, desc: 'Demo process' }));
+  state.tweaks = DEMO_TWEAKS.map((t) => ({ ...t }));
+  state.junk = DEMO_JUNK.map((j) => ({ ...j }));
+  state.installedApps = DEMO_APPS.map((a) => ({ ...a }));
+  state.startupApps = DEMO_STARTUP.map((s) => ({ ...s }));
+  state.scan = makeDemoScan();
+  state.treemapStack = [state.scan.tree];
+}
+
+function buildCurrentSnapshot() {
+  const info = state.info || {};
+  const t = state.telemetry;
+  const ramGB = (t?.memory?.totalBytes || 0) / (1024 ** 3);
+  const vramGB = ((info.gpus?.[0]?.dedicatedMB || 0) / 1024) || (info.platform === 'macos' ? ramGB * 0.7 : 1);
+  const d0 = t?.drives?.[0] || { totalBytes: 0, freeBytes: 0, fs: 'NTFS' };
+  const cpuScore = Math.min(98, Math.round(32 + (info.cpuCores || 4) * 4.5));
+  const memScore = Math.min(98, Math.round(ramGB * 3.1));
+  const gpuScore = Math.min(98, Math.round(28 + vramGB * 6));
+  const diskScore = Math.min(98, Math.round(45 + ((d0.freeBytes / Math.max(1, d0.totalBytes)) * 45)));
+  return {
+    id: 'live-machine',
+    name: `${info.hostname || 'This Machine'} (${state.live ? 'Live' : 'Demo'})`,
+    platform: info.platform || 'windows',
+    osName: info.osName || 'OS',
+    cpuName: info.cpuName || 'CPU',
+    cpuCores: info.cpuCores || 8,
+    ramGB: Number(ramGB.toFixed(1)),
+    vramGB: Number(vramGB.toFixed(1)),
+    virtualRamGB: Number(((t?.memory?.virtualPagefileBytes || 0) / (1024 ** 3)).toFixed(1)),
+    diskTotalGB: Number(((d0.totalBytes || 0) / (1024 ** 3)).toFixed(0)),
+    diskFreeGB: Number(((d0.freeBytes || 0) / (1024 ** 3)).toFixed(0)),
+    diskFS: d0.fs || 'NTFS',
+    gpuName: info.gpus?.[0]?.name || 'GPU',
+    idleProcs: t?.counts?.processes || 0,
+    scores: {
+      cpu: cpuScore, memory: memScore, gpu: gpuScore, storage: diskScore,
+      efficiency: info.platform === 'macos' ? 92 : (info.arch?.includes('ARM') ? 88 : 68),
+      gaming: info.platform === 'macos' ? 46 : Math.min(95, Math.round(36 + vramGB * 5.2)),
+    },
+  };
+}
+
+const ctx = {
+  state,
+  navigate(route) {
+    playHudSfx('nav', state.sfxEnabled);
+    state.route = route;
+    state.treemapFullscreen = false;
+    document.getElementById('sidebar').classList.remove('open');
+    if (route === 'treemap' && !state.scan && state.live) ctx.runDiskScan(state.scanPath, state.scanDepth);
+    if (route === 'processes' && state.live) ctx.refreshProcesses();
+    if ((route === 'tweaks' || route === 'gaming') && state.live) ctx.refreshTweaks();
+    if (route === 'cleanup' && state.live) ctx.refreshJunk();
+    if ((route === 'uninstaller' || route === 'installer') && state.live && !state.installedApps.length) ctx.refreshApps();
+    render();
+  },
+  render,
+  registerCleanup(fn) { cleanupFn = fn; },
+  buildCurrentSnapshot,
+
+  getAllApps() {
+    const seen = new Set();
+    const merged = [];
+    for (const a of [...SOFTWARE_CATALOG, ...(state.winutilApps || [])]) {
+      const k = (a.winget || a.brew || a.id).toLowerCase();
+      if (!k || seen.has(k)) continue;
+      seen.add(k);
+      merged.push(a);
+    }
+    return merged;
+  },
+
+  async benchmarkDns() {
+    state.dnsLoading = true;
+    render();
+    try {
+      const d = await apiGet('/api/dns/benchmark');
+      state.dnsResults = asArr(d.results);
+      toast('DNS ping benchmark complete!', 'ok');
+    } catch (e) { toast(`DNS benchmark failed: ${e.message}`, 'err'); }
+    finally { state.dnsLoading = false; render(); }
+  },
+
+  async applyDns(d) {
+    const res = await showConfirm({
+      title: `Switch DNS to ${d.name}?`,
+      bodyNodes: [`Updates active adapter DNS to ${d.primary} / ${d.secondary} and flushes DNS cache.`],
+      okText: 'Apply DNS',
+      okClass: 'btn-primary',
+      checkbox: { label: 'I agree to change my network adapter DNS settings.', checked: false },
+    });
+    if (!res.ok || !res.checked) return;
+    const r = await apiPost('/api/dns/set', { primary: d.primary, secondary: d.secondary });
+    toast(r.ok ? `DNS switched on ${r.adapter} → ${r.dns}` : (r.error || 'Failed'), r.ok ? 'ok' : 'err');
+  },
+
+  async openDriveTreemap(driveId) {
+    state.route = 'treemap';
+    state.scanPath = driveId;
+    render();
+    if (state.live) await ctx.runDiskScan(driveId, state.scanDepth);
+  },
+
+  async runDiskScan(path, depth = 4) {
+    if (!state.live) { toast('Connect local server or click Pick Local Folder to scan real drives.', 'warn'); return; }
+    state.scanning = true;
+    state.selectedNode = null;
+    state.treemapFilter = null;
+    render();
+    try {
+      const data = await apiGet(`/api/scan?path=${encodeURIComponent(path)}&depth=${depth}`);
+      if (data.error) throw new Error(data.error);
+      state.scan = data;
+      state.treemapStack = data.tree ? [data.tree] : [];
+      toast(`Scanned ${data.totalFiles.toLocaleString()} files in ${data.scanMs}ms`, 'ok');
+    } catch (e) {
+      toast(`Scan failed: ${e.message}`, 'err');
+    } finally {
+      state.scanning = false;
+      render();
+    }
+  },
+
+  openFolderPicker() {
+    document.getElementById('dir-fallback-input').click();
+  },
+
+  openSupportModal(initialTab = 'support') {
+    let tab = initialTab;
+    const renderBody = () => {
+      const wrap = el('div', { class: 'stack' });
+      const tabs = el('div', { class: 'pill-bar' }, [
+        el('button', { class: `pill${tab === 'support' ? ' active' : ''}`, text: 'Support Creator', onClick: () => { tab = 'support'; update(); } }),
+        el('button', { class: `pill${tab === 'suggest' ? ' active' : ''}`, text: 'Suggestions', onClick: () => { tab = 'suggest'; update(); } }),
+      ]);
+      wrap.appendChild(tabs);
+
+      if (tab === 'support') {
+        const directLinks = [
+          ['Buy Me a Coffee', CREATOR_CONFIG.buyMeACoffee],
+          ['Ko-fi', CREATOR_CONFIG.kofi],
+          ['GitHub Sponsors', CREATOR_CONFIG.githubSponsors],
+        ].filter(([, url]) => Boolean(url));
+
+        wrap.appendChild(el('p', { class: 'text-sm muted', style: { margin: '4px 0' }, text: 'SysLens is free and open-source. Supporting the project helps fund ongoing Windows and macOS updates.' }));
+        wrap.appendChild(el('div', { class: 'stack' }, [
+          el('div', { class: 'spread', style: { padding: '10px 12px', borderRadius: '8px', background: 'var(--bg-input)', border: '1px solid var(--border-subtle)' } }, [
+            el('div', {}, [el('strong', { text: 'Star on GitHub' }), el('div', { class: 'text-sm muted', text: 'Helps others discover SysLens for free.' })]),
+            el('a', { class: 'btn btn-sm btn-primary', href: CREATOR_CONFIG.repoUrl, target: '_blank', rel: 'noopener noreferrer' }, ['Open Repo']),
+          ]),
+          el('div', { class: 'spread', style: { padding: '10px 12px', borderRadius: '8px', background: 'var(--bg-input)', border: '1px solid var(--border-subtle)' } }, [
+            el('div', {}, [el('strong', { text: 'Share Live Website' }), el('div', { class: 'text-sm muted mono', text: CREATOR_CONFIG.pagesUrl })]),
+            el('button', { class: 'btn btn-sm', onClick: () => ctx.copyText(CREATOR_CONFIG.pagesUrl, 'Live website URL copied') }, ['Copy Link']),
+          ]),
+          el('div', { class: 'spread', style: { padding: '10px 12px', borderRadius: '8px', background: 'var(--bg-input)', border: '1px solid var(--border-subtle)' } }, [
+            el('div', {}, [el('strong', { text: 'Download Full Desktop App' }), el('div', { class: 'text-sm muted', text: 'Run live Windows or macOS telemetry locally.' })]),
+            el('a', { class: 'btn btn-sm', href: CREATOR_CONFIG.zipUrl, target: '_blank', rel: 'noopener noreferrer' }, ['Download ZIP']),
+          ]),
+          ...directLinks.map(([label, url]) => el('div', { class: 'spread', style: { padding: '10px 12px', borderRadius: '8px', background: 'var(--bg-input)', border: '1px solid var(--border-subtle)' } }, [
+            el('strong', { text: label }),
+            el('a', { class: 'btn btn-sm btn-primary', href: url, target: '_blank', rel: 'noopener noreferrer' }, ['Support']),
+          ])),
+          CREATOR_CONFIG.upiId ? el('div', { class: 'spread', style: { padding: '10px 12px', borderRadius: '8px', background: 'var(--bg-input)', border: '1px solid var(--border-subtle)' } }, [
+            el('div', {}, [el('strong', { text: 'UPI ID' }), el('div', { class: 'text-sm mono muted', text: CREATOR_CONFIG.upiId })]),
+            el('button', { class: 'btn btn-sm', onClick: () => ctx.copyText(CREATOR_CONFIG.upiId, 'UPI ID copied') }, ['Copy UPI']),
+          ]) : el('div', { class: 'text-sm muted', style: { padding: '6px 2px' }, text: 'Creator tip: add your Buy Me a Coffee, Ko-fi, GitHub Sponsors, or UPI ID in CREATOR_CONFIG (public/js/data.js) to enable direct support links.' }),
+        ]));
+      } else {
+        const catSel = el('select', { class: 'select', 'aria-label': 'Suggestion category' }, [
+          'Feature Request', 'Bug Report', 'Registry / Gaming Tweak', 'App / AI API Suggestion', 'UI & Design Polish',
+        ].map((c) => el('option', { value: c }, [c])));
+        const titleInp = el('input', { class: 'input', type: 'text', placeholder: 'Short title (e.g. Add GPU temperature chart)', style: { width: '100%' } });
+        const detailInp = el('textarea', { class: 'input', rows: '4', placeholder: 'Describe your idea, bug, or tweak suggestion...', style: { width: '100%', height: 'auto', padding: '10px', resize: 'vertical' } });
+
+        const buildIssueUrl = () => {
+          const title = `[${catSel.value}] ${titleInp.value.trim() || 'Feedback'}`;
+          const osMeta = state.info ? `${state.info.osName || ''} (${state.info.arch || ''})` : 'Web Demo';
+          const body = `### Category\n${catSel.value}\n\n### Details\n${detailInp.value.trim() || '(describe here)'}\n\n### Environment\n${osMeta} | Mode: ${state.live ? 'Live Local' : 'Web Demo'}`;
+          return `${CREATOR_CONFIG.issuesUrl}?title=${encodeURIComponent(title)}&body=${encodeURIComponent(body)}`;
+        };
+
+        wrap.appendChild(el('p', { class: 'text-sm muted', style: { margin: '4px 0' }, text: 'Share ideas, bugs, or apps and tweaks to add next. Submit as a GitHub Issue or save locally.' }));
+        wrap.appendChild(el('div', { class: 'stack', style: { gap: '8px' } }, [
+          el('label', { class: 'stack', style: { gap: '4px' } }, [el('span', { class: 'text-sm muted', text: 'Category' }), catSel]),
+          el('label', { class: 'stack', style: { gap: '4px' } }, [el('span', { class: 'text-sm muted', text: 'Title' }), titleInp]),
+          el('label', { class: 'stack', style: { gap: '4px' } }, [el('span', { class: 'text-sm muted', text: 'Details' }), detailInp]),
+          el('div', { class: 'row', style: { marginTop: '4px', justifyContent: 'flex-end' } }, [
+            el('button', { class: 'btn btn-sm btn-ghost', onClick: () => ctx.copyText(`[${catSel.value}] ${titleInp.value}\n\n${detailInp.value}`, 'Suggestion copied') }, ['Copy Text']),
+            state.live ? el('button', {
+              class: 'btn btn-sm',
+              onClick: async () => {
+                if (!titleInp.value.trim() && !detailInp.value.trim()) { toast('Enter a title or details first.', 'warn'); return; }
+                const r = await apiPost('/api/suggestions', { category: catSel.value, title: titleInp.value.trim(), details: detailInp.value.trim() });
+                toast(r.ok ? 'Saved suggestion locally in suggestions.jsonl' : (r.error || 'Save failed'), r.ok ? 'ok' : 'err');
+                if (r.ok) { titleInp.value = ''; detailInp.value = ''; }
+              },
+            }, ['Save Locally']) : null,
+            el('button', {
+              class: 'btn btn-sm btn-primary',
+              onClick: () => {
+                window.open(buildIssueUrl(), '_blank', 'noopener,noreferrer');
+                toast('Opened pre-filled GitHub Issue form.', 'ok');
+              },
+            }, ['Send via GitHub Issue']),
+          ]),
+        ]));
+      }
+      return wrap;
+    };
+
+    const update = () => {
+      showDetailModal(
+        tab === 'support' ? 'Support Creator' : 'Suggestions & Feedback',
+        [renderBody()],
+        [el('button', { class: 'btn btn-sm btn-ghost', onClick: () => document.getElementById('detail-dialog').close() }, ['Close'])]
+      );
+    };
+    update();
+  },
+
+  async revealPath(path) {
+    const r = await apiPost('/api/reveal', { path });
+    if (!r.ok) toast(r.error || 'Could not open location', 'err');
+  },
+
+  async copyText(text, msg = 'Copied to clipboard') {
+    try { await navigator.clipboard.writeText(text); toast(msg, 'ok'); }
+    catch { toast('Copy failed — select manually', 'warn'); }
+  },
+
+  async confirmDeletePath(node) {
+    const res = await showConfirm({
+      title: node.isDir ? 'Delete Folder?' : 'Delete File?',
+      bodyNodes: [
+        `You are about to remove this item (${formatBytes(node.size)}):`,
+        el('div', { class: 'modal-code', text: node.path }),
+      ],
+      okText: 'Delete Item',
+      checkbox: { label: 'Bypass Recycle Bin (delete permanently — cannot undo)', checked: false },
+    });
+    if (!res.ok) return;
+    const api = await apiPost('/api/delete', { path: node.path, permanent: res.checked });
+    if (api.ok) {
+      toast(`Deleted ${node.name} (${api.mode})`, 'ok');
+      state.selectedNode = null;
+      await ctx.runDiskScan(state.scanPath, state.scanDepth);
+    } else {
+      toast(api.error || 'Delete failed', 'err');
+    }
+  },
+
+  async refreshProcesses() {
+    try {
+      const data = await apiGet('/api/processes');
+      state.processes = asArr(data.processes);
+      state.totalMemBytes = data.totalMemoryBytes || state.telemetry?.memory?.totalBytes || 1;
+      const st = await apiGet('/api/startup');
+      state.startupApps = asArr(st.items);
+      if (state.route === 'processes' || state.route === 'gaming') render();
+    } catch (e) { toast(`Process read failed: ${e.message}`, 'err'); }
+  },
+
+  async confirmKillProcess(p) {
+    const res = await showConfirm({
+      title: `Terminate "${p.name}"?`,
+      bodyNodes: [
+        `Force-terminating PID ${p.pid} immediately ends the process and may lose unsaved work.`,
+        el('div', { class: 'modal-code', text: `Name: ${p.name} | PID: ${p.pid} | RAM: ${formatBytes(p.wsBytes || 0)}` }),
+      ],
+      okText: 'End Task',
+    });
+    if (!res.ok) return;
+    const r = await apiPost('/api/process/kill', { pid: p.pid });
+    if (r.ok) { toast(`Terminated ${p.name} (${p.pid})`, 'ok'); await ctx.refreshProcesses(); }
+    else toast(r.error || 'Failed to terminate process', 'err');
+  },
+
+  async setProcessPriority(pid, priority) {
+    const r = await apiPost('/api/process/priority', { pid, priority });
+    if (r.ok) { toast(`Set PID ${pid} priority → ${priority}`, 'ok'); await ctx.refreshProcesses(); }
+    else toast(r.error || 'Could not change priority', 'err');
+  },
+
+  async toggleSuspend(pid, suspend) {
+    const r = await apiPost('/api/process/suspend', { pid, suspend });
+    if (r.ok) toast(`${suspend ? 'Suspended' : 'Resumed'} PID ${pid}`, 'ok');
+    else toast(r.error || 'Operation failed', 'err');
+  },
+
+  openProcessDetail(p) {
+    const prioSel = el('select', { class: 'select' }, ['Idle', 'BelowNormal', 'Normal', 'AboveNormal', 'High'].map((lv) =>
+      el('option', { value: lv, selected: p.priority === lv }, [lv])
+    ));
+    showDetailModal(
+      `${p.name} (PID ${p.pid})`,
+      [
+        el('div', { class: 'kv-list' }, [
+          el('span', { class: 'kv-k', text: 'Executable Path' }), el('span', { class: 'kv-v', text: p.path || 'Protected / System' }),
+          el('span', { class: 'kv-k', text: 'Description' }), el('span', { class: 'kv-v', text: p.desc || '—' }),
+          el('span', { class: 'kv-k', text: 'Working Set RAM' }), el('span', { class: 'kv-v', text: formatBytes(p.wsBytes) }),
+          el('span', { class: 'kv-k', text: 'Private Bytes' }), el('span', { class: 'kv-v', text: formatBytes(p.privateBytes) }),
+          el('span', { class: 'kv-k', text: 'Virtual Memory' }), el('span', { class: 'kv-v', text: formatBytes(p.virtualBytes) }),
+          el('span', { class: 'kv-k', text: 'CPU Time' }), el('span', { class: 'kv-v', text: `${p.cpuSec}s` }),
+          el('span', { class: 'kv-k', text: 'Threads / Handles' }), el('span', { class: 'kv-v', text: `${p.threads} / ${p.handles}` }),
+          el('span', { class: 'kv-k', text: 'Started' }), el('span', { class: 'kv-v', text: p.startTime || '—' }),
+        ]),
+        el('div', { class: 'row', style: { marginTop: '14px' } }, [
+          el('span', { class: 'text-sm muted', text: 'Priority Class:' }),
+          prioSel,
+          el('button', { class: 'btn btn-sm btn-primary', disabled: !state.live || p.pid <= 4, onClick: () => ctx.setProcessPriority(p.pid, prioSel.value) }, ['Apply Priority']),
+        ]),
+      ],
+      [
+        el('button', { class: 'btn btn-sm', disabled: !state.live || p.isSystem, onClick: () => ctx.toggleSuspend(p.pid, true) }, ['Suspend']),
+        el('button', { class: 'btn btn-sm', disabled: !state.live || p.isSystem, onClick: () => ctx.toggleSuspend(p.pid, false) }, ['Resume']),
+        p.path ? el('button', { class: 'btn btn-sm', disabled: !state.live, onClick: () => ctx.revealPath(p.path) }, ['Open Location']) : null,
+        el('button', { class: 'btn btn-sm btn-danger', disabled: !state.live || p.pid <= 4, onClick: () => { document.getElementById('detail-dialog').close(); ctx.confirmKillProcess(p); } }, ['End Task']),
+      ]
+    );
+  },
+
+  async refreshTweaks() {
+    try {
+      const data = await apiGet('/api/tweaks');
+      state.tweaks = asArr(data.tweaks);
+      try {
+        const b = await apiGet('/api/tweaks/backups');
+        state.tweakBackups = asArr(b.backups);
+      } catch {}
+      if (state.route === 'tweaks' || state.route === 'gaming') render();
+    } catch {}
+  },
+
+  async restoreBackup(file) {
+    const res = await showConfirm({
+      title: 'Restore Registry Backup?',
+      bodyNodes: ['Rolls back the saved registry state from:', el('div', { class: 'modal-code', text: file })],
+      okText: 'Restore Now',
+      okClass: 'btn-primary',
+    });
+    if (!res.ok) return;
+    const r = await apiPost('/api/tweaks/restore', { file });
+    if (r.ok) { toast(`Restored ${r.id} → ${r.restored}`, 'ok'); await ctx.refreshTweaks(); }
+    else toast(r.error || 'Restore failed', 'err');
+  },
+
+  async emptyRecycleBin() {
+    const res = await showConfirm({
+      title: 'Empty Recycle Bin Permanently?',
+      bodyNodes: ['This permanently deletes all items currently in the Windows Recycle Bin and cannot be undone.'],
+      okText: 'I Agree — Empty Bin',
+    });
+    if (!res.ok) return;
+    const r = await apiPost('/api/recycle/empty', {});
+    toast(r.message || 'Done', r.ok ? 'ok' : 'err');
+  },
+
+  speakBriefing(text) {
+    try {
+      if (!('speechSynthesis' in window)) { toast('Voice synthesis not supported in this browser', 'warn'); return; }
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.rate = 1.02; u.pitch = 0.96;
+      window.speechSynthesis.speak(u);
+      addLog('VOICE', 'Speaking system summary.');
+    } catch { toast('Could not start voice briefing', 'warn'); }
+  },
+
+  async downloadBundle(apps, format) {
+    toast(`Building ${format.toUpperCase()} bundle for ${apps.length} apps…`, 'info');
+    try {
+      const resp = await fetch('/api/install/bundle', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-SysLens-Token': TOKEN },
+        body: JSON.stringify({
+          format,
+          apps: apps.map((a) => ({ name: a.name, winget: a.winget, brew: a.brew, url: a.url || '' })),
+        }),
+      });
+      if (!resp.ok) {
+        const err = await resp.json().catch(() => ({ error: `HTTP ${resp.status}` }));
+        throw new Error(err.error || `HTTP ${resp.status}`);
+      }
+      const blob = await resp.blob();
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = format === 'exe' ? 'SysLens-Installer-Bundle.exe' : 'SysLens-Software-Bundle.zip';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+      toast(`Downloaded ${a.download}!`, 'ok');
+    } catch (e) {
+      toast(`Bundle build failed: ${e.message}`, 'err');
+    }
+  },
+
+  async applyTweak(t, revert = false) {
+    const needsAgree = Boolean(t.requiresPermission && !revert);
+    const res = await showConfirm({
+      title: `${revert ? 'Revert' : 'Apply'} "${t.title}"?`,
+      bodyNodes: [
+        t.description,
+        el('div', { class: 'modal-code', text: `${t.path}\\${t.name}\n${t.currentValue ?? '(unset)'}  →  ${revert ? t.defaultValue : t.targetValue}\n(Automatic backup written to backups/)` }),
+      ],
+      okText: revert ? 'Revert Tweak' : 'Apply Tweak',
+      okClass: revert ? 'btn' : 'btn-primary',
+      checkbox: needsAgree ? { label: 'I understand & give permission to modify this system/registry key (backup saved).', checked: false } : null,
+    });
+    if (!res.ok) return;
+    if (needsAgree && !res.checked) {
+      toast('Cancelled: permission agreement checkbox was not checked.', 'warn');
+      return;
+    }
+    const r = await apiPost('/api/tweaks/apply', { id: t.id, revert });
+    if (r.ok) {
+      toast(`${revert ? 'Reverted' : 'Applied'} ${t.title} (backup: ${r.backup})`, 'ok');
+      await ctx.refreshTweaks();
+    } else {
+      toast(r.error || 'Tweak failed', 'err');
+    }
+  },
+
+  async applyGamingPreset(mode = 'safe') {
+    const safeIds = ['game_mode', 'game_dvr', 'gamedvr_global', 'mouse_accel', 'sticky_keys', 'transparency'];
+    const esportsIds = [...safeIds, 'net_throttle', 'mmcss_resp', 'games_gpu_prio', 'games_cpu_prio', 'games_sched_cat', 'win32_prio'];
+    const ids = mode === 'esports' ? esportsIds : safeIds;
+    const todo = state.tweaks.filter((t) => ids.includes(t.id) && !t.applied);
+    if (!todo.length) { toast(`All ${mode} gaming tweaks are already active!`, 'ok'); return; }
+    const res = await showConfirm({
+      title: `Apply ${mode === 'esports' ? 'Esports Low-Latency' : 'Safe Gaming'} Preset (${todo.length})?`,
+      bodyNodes: [
+        'Each key is backed up automatically into backups/ before updating:',
+        el('div', { class: 'modal-code', text: todo.map((t) => `• ${t.title}: ${t.currentValue ?? 'unset'} → ${t.targetValue}`).join('\n') }),
+      ],
+      okText: 'Apply Preset',
+      okClass: 'btn-primary',
+      checkbox: { label: 'I agree & grant permission to apply these Windows gaming tweaks.', checked: false },
+    });
+    if (!res.ok) return;
+    if (!res.checked) { toast('Cancelled: permission checkbox required.', 'warn'); return; }
+    for (const t of todo) {
+      const r = await apiPost('/api/tweaks/apply', { id: t.id, revert: false });
+      if (r.ok) toast(`Enabled ${t.title}`, 'ok');
+      else toast(`${t.title}: ${r.error}`, 'warn');
+    }
+    await ctx.refreshTweaks();
+  },
+
+  exportTweaksScript(list) {
+    const lines = ['# SysLens Generated Windows Registry Tweak Script (Review before running)', ''];
+    for (const t of list) {
+      const v = t.type === 'DWord' ? `${t.targetValue}` : `"${t.targetValue}"`;
+      lines.push(`# ${t.title} (${t.safety})`);
+      lines.push(`if (-not (Test-Path '${t.path}')) { New-Item -Path '${t.path}' -Force | Out-Null }`);
+      lines.push(`Set-ItemProperty -Path '${t.path}' -Name '${t.name}' -Value ${v} -Type ${t.type} -Force`, '');
+    }
+    downloadFile('syslens-tweaks.ps1', lines.join('\n'), 'text/plain');
+    toast('Downloaded syslens-tweaks.ps1', 'ok');
+  },
+
+  async flushDns() {
+    const r = await apiPost('/api/network/flush', {});
+    toast(r.ok ? 'DNS resolver cache flushed!' : (r.error || 'Flush failed'), r.ok ? 'ok' : 'err');
+  },
+
+  async refreshJunk() {
+    try {
+      const d = await apiGet('/api/junk');
+      state.junk = d.items || [];
+      if (state.route === 'cleanup') render();
+    } catch {}
+  },
+
+  async cleanJunk(id, name) {
+    const res = await showConfirm({
+      title: `Clean ${name}?`,
+      bodyNodes: ['Temporary cache files in this location will be deleted. Files currently locked by running apps are safely skipped.'],
+      okText: 'Clean Now',
+    });
+    if (!res.ok) return;
+    const r = await apiPost('/api/junk/clean', { id });
+    if (r.ok) {
+      toast(`Cleaned ${r.removed} items (~${formatBytes(r.freedBytes)}) · skipped ${r.skippedInUse} in use`, 'ok');
+      await ctx.refreshJunk();
+    } else toast(r.error || 'Clean failed', 'err');
+  },
+
+  async refreshApps() {
+    try {
+      const d = await apiGet('/api/apps');
+      state.installedApps = d.apps || [];
+      if (state.route === 'uninstaller' || state.route === 'installer') render();
+    } catch {}
+  },
+
+  async runStandardUninstall(app) {
+    const res = await showConfirm({
+      title: `Launch uninstaller for ${app.name}?`,
+      bodyNodes: ['Runs the app’s registered uninstall command:', el('div', { class: 'modal-code', text: app.uninstallString })],
+      okText: 'Launch Uninstaller',
+      okClass: 'btn-primary',
+    });
+    if (!res.ok) return;
+    const r = await apiPost('/api/apps/uninstall', { uninstallString: app.uninstallString, force: false });
+    toast(r.ok ? r.message : r.error, r.ok ? 'ok' : 'err');
+  },
+
+  async openForceUninstall(app) {
+    const data = await apiGet(`/api/apps/leftovers?name=${encodeURIComponent(app.name)}&dir=${encodeURIComponent(app.installLocation || '')}`);
+    const items = asArr(data.items);
+    const checks = items.map((it) => ({ it, cb: el('input', { type: 'checkbox', checked: true }) }));
+    const permCb = el('input', { type: 'checkbox', checked: false });
+    showDetailModal(
+      `Force Remove & Leftovers: ${app.name}`,
+      [
+        el('p', { class: 'text-sm muted', text: 'Select leftover folders/shortcuts to move to Recycle Bin and remove the uninstall registry entry (backed up to backups/ automatically).' }),
+        items.length
+          ? el('div', { class: 'stack' }, checks.map(({ it, cb }) =>
+            el('label', { class: 'finding', style: { cursor: 'pointer', alignItems: 'center' } }, [
+              cb,
+              el('div', { style: { minWidth: 0, flex: 1 } }, [
+                el('div', { class: 'finding-title mono', style: { wordBreak: 'break-all' }, text: it.path }),
+                el('div', { class: 'finding-body', text: `${it.kind} · ${formatBytes(it.sizeBytes)}` }),
+              ]),
+            ])
+          ))
+          : el('div', { class: 'empty-state', text: 'No matching leftover folders or shortcuts found in AppData/ProgramData/Desktop/Start Menu.' }),
+        el('label', { class: 'row text-sm', style: { marginTop: '12px', cursor: 'pointer', padding: '8px 10px', borderRadius: '8px', background: 'var(--bg-elevated)', border: '1px solid var(--border-strong)' } }, [
+          permCb,
+          'I agree & grant permission to remove the registry entry and recycle selected leftover files.',
+        ]),
+      ],
+      [
+        el('button', {
+          class: 'btn btn-sm btn-danger',
+          onClick: async () => {
+            if (!permCb.checked) { toast('Please check the permission agreement checkbox first.', 'warn'); return; }
+            const selectedPaths = checks.filter((c) => c.cb.checked).map((c) => c.it.path);
+            const r = await apiPost('/api/apps/uninstall', { force: true, regPath: app.regPath, leftovers: selectedPaths });
+            document.getElementById('detail-dialog').close();
+            if (r.ok) {
+              toast(`Force cleanup complete (${asArr(r.log).length} steps)`, 'ok');
+              await ctx.refreshApps();
+            } else toast(r.error || 'Force remove failed', 'err');
+          },
+        }, ['Backup & Force Remove']),
+      ]
+    );
+  },
+
+  exportAppsCsv() {
+    const rows = ['Name,Version,Publisher,Scope,SizeBytes', ...state.installedApps.map((a) =>
+      [a.name, a.version, a.publisher, a.scope, a.sizeBytes].map((v) => `"${String(v || '').replace(/"/g, '""')}"`).join(',')
+    )];
+    downloadFile('syslens-installed-apps.csv', rows.join('\n'), 'text/csv');
+    toast('Exported installed apps CSV', 'ok');
+  },
+
+  copyInstallScript(apps, plat) {
+    const cmd = buildInstallScript(apps, plat);
+    ctx.copyText(cmd, `Copied ${apps.length} install commands`);
+  },
+
+  downloadInstallScript(apps, plat) {
+    const cmd = buildInstallScript(apps, plat);
+    downloadFile(plat === 'windows' ? 'syslens-install.ps1' : 'syslens-install.sh', cmd, 'text/plain');
+    toast('Downloaded installer script', 'ok');
+  },
+
+  async runWingetInstall(apps) {
+    const ids = apps.map((a) => a.winget).filter(Boolean);
+    const r = await apiPost('/api/install', { ids });
+    if (r.ok) toast(r.message, 'ok');
+    else if (r.wingetMissing) {
+      showDetailModal('winget Not Detected in PATH', [
+        el('p', { text: 'Microsoft winget is not installed in PATH on this machine. Copy or download this script to install the selected apps once winget is available:' }),
+        el('div', { class: 'modal-code', text: r.script }),
+      ], [el('button', { class: 'btn btn-sm btn-primary', onClick: () => ctx.copyText(r.script) }, ['Copy Script'])]);
+    } else toast(r.error || 'Install failed', 'err');
+  },
+
+  exportSnapshot() {
+    const snap = buildCurrentSnapshot();
+    snap.id = `snap-${Date.now()}`;
+    snap.exportedAt = new Date().toISOString();
+    downloadFile(`syslens-snapshot-${snap.platform}-${(snap.name || 'pc').replace(/[^a-z0-9]/gi, '_')}.json`, JSON.stringify(snap, null, 2), 'application/json');
+    toast('Snapshot exported! Import it on your other Mac or PC to compare side-by-side.', 'ok');
+  },
+
+  importSnapshot() {
+    document.getElementById('snap-import-input').click();
+  },
+};
+
+function buildInstallScript(apps, plat) {
+  if (plat === 'windows') {
+    return ['# SysLens Bulk Installer (Windows winget)', ...apps.filter((a) => a.winget).map((a) =>
+      `winget install --id ${a.winget} -e --accept-source-agreements --accept-package-agreements`
+    )].join('\n');
+  }
+  if (plat === 'choco') {
+    return ['# SysLens Bulk Installer (Chocolatey)', ...apps.filter((a) => a.choco).map((a) =>
+      `choco install ${a.choco} -y`
+    )].join('\n');
+  }
+  return ['#!/bin/bash', '# SysLens Bulk Installer (macOS Homebrew)', ...apps.filter((a) => a.brew).map((a) =>
+    `brew install ${a.brew}`
+  )].join('\n');
+}
+
+function downloadFile(filename, content, type) {
+  const blob = new Blob([content], { type });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 500);
+}
+
+function render() {
+  if (cleanupFn) { try { cleanupFn(); } catch {} cleanupFn = null; }
+  const root = document.getElementById('view-root');
+  updateChrome();
+  switch (state.route) {
+    case 'overview': return renderOverview(root, ctx);
+    case 'treemap': return renderTreemap(root, ctx);
+    case 'processes': return renderProcesses(root, ctx);
+    case 'hardware': return renderHardware(root, ctx);
+    case 'compatibility': return renderCompatibility(root, ctx);
+    case 'ai-radar': return renderAiRadar(root, ctx);
+    case 'compare': return renderCompare(root, ctx);
+    case 'tweaks': return renderTweaks(root, ctx);
+    case 'gaming': return renderGaming(root, ctx);
+    case 'cleanup': return renderCleanup(root, ctx);
+    case 'uninstaller': return renderUninstaller(root, ctx);
+    case 'installer': return renderInstaller(root, ctx);
+    default: return renderOverview(root, ctx);
+  }
+}
+
+async function pollLoop() {
+  if (!state.live || state.paused || document.hidden) return;
+  try {
+    const t = await apiGet('/api/telemetry');
+    pushTelemetry(t);
+    if (state.route === 'overview' || state.route === 'hardware') render();
+  } catch {}
+}
+
+function openCommandPalette() {
+  const dlg = document.getElementById('cmd-dialog');
+  const inp = document.getElementById('cmd-input');
+  const listEl = document.getElementById('cmd-list');
+  const driveScans = (state.telemetry?.drives || [{ id: state.info?.platform === 'macos' ? '/' : 'C:\\' }]).slice(0, 4).map((d) => ({
+    label: `Scan Drive ${d.id}`,
+    cat: 'Action',
+    run: () => ctx.openDriveTreemap(d.id),
+  }));
+  const actions = [
+    { label: 'Overview', cat: 'View', run: () => ctx.navigate('overview') },
+    { label: 'Storage Map', cat: 'View', run: () => ctx.navigate('treemap') },
+    { label: 'Task Manager', cat: 'View', run: () => ctx.navigate('processes') },
+    { label: 'Hardware & Memory', cat: 'View', run: () => ctx.navigate('hardware') },
+    { label: 'System Compatibility', cat: 'Intel', run: () => ctx.navigate('compatibility') },
+    { label: 'AI API Directory', cat: 'Intel', run: () => ctx.navigate('ai-radar') },
+    { label: 'Windows vs macOS Comparison', cat: 'View', run: () => ctx.navigate('compare') },
+    { label: 'System Tweaks', cat: 'Optimize', run: () => ctx.navigate('tweaks') },
+    { label: 'Gaming Optimization', cat: 'Optimize', run: () => ctx.navigate('gaming') },
+    { label: 'Cleanup & Health', cat: 'Optimize', run: () => ctx.navigate('cleanup') },
+    { label: 'Uninstaller', cat: 'Software', run: () => ctx.navigate('uninstaller') },
+    { label: 'App Installer', cat: 'Software', run: () => ctx.navigate('installer') },
+    ...driveScans,
+    { label: 'Pick Local Folder for Storage Map', cat: 'Action', run: () => ctx.openFolderPicker() },
+    { label: 'Toggle Dark / Light Mode', cat: 'Theme', run: () => toggleTheme() },
+    { label: 'Switch to Dark Mode', cat: 'Theme', run: () => applyTheme('dark') },
+    { label: 'Switch to Light Mode', cat: 'Theme', run: () => applyTheme('light') },
+    { label: 'Apply Safe Gaming Preset', cat: 'Optimize', run: () => ctx.applyGamingPreset('safe') },
+    { label: 'Benchmark DNS Latency', cat: 'Network', run: () => { ctx.navigate('gaming'); ctx.benchmarkDns(); } },
+    { label: 'Flush DNS Cache', cat: 'Network', run: () => ctx.flushDns() },
+    { label: 'Refresh Process List', cat: 'Action', run: () => ctx.refreshProcesses() },
+    { label: 'Rescan Cleanup Targets', cat: 'Action', run: () => { ctx.navigate('cleanup'); ctx.refreshJunk(); } },
+    { label: 'Pause / Resume Live Telemetry', cat: 'System', run: () => { state.paused = !state.paused; document.getElementById('btn-pause')?.setAttribute('aria-pressed', String(state.paused)); toast(state.paused ? 'Live telemetry paused' : 'Live telemetry resumed', 'info'); } },
+    { label: 'Toggle Sound Effects', cat: 'System', run: () => { state.sfxEnabled = !state.sfxEnabled; document.getElementById('btn-sfx')?.setAttribute('aria-pressed', String(state.sfxEnabled)); toast(state.sfxEnabled ? 'Sound effects enabled' : 'Sound effects muted', 'info'); } },
+    { label: 'Export OS Snapshot (.json)', cat: 'Action', run: () => ctx.exportSnapshot() },
+    { label: 'Import Comparison Snapshot (.json)', cat: 'Action', run: () => ctx.importSnapshot() },
+    { label: 'Support Creator', cat: 'Project', run: () => ctx.openSupportModal('support') },
+    { label: 'Send Suggestion or Feedback', cat: 'Project', run: () => ctx.openSupportModal('suggest') },
+    { label: 'Power Off Local Server', cat: 'System', run: () => triggerShutdown() },
+  ];
+  const drawList = () => {
+    clearEl(listEl);
+    const q = inp.value.trim().toLowerCase();
+    actions.filter((a) => !q || a.label.toLowerCase().includes(q) || a.cat.toLowerCase().includes(q)).forEach((a) => {
+      listEl.appendChild(el('button', {
+        class: 'cmd-item',
+        onClick: () => { dlg.close(); a.run(); },
+      }, [el('span', { text: a.label }), el('span', { class: 'cmd-cat', text: a.cat })]));
+    });
+  };
+  inp.value = '';
+  inp.oninput = drawList;
+  drawList();
+  dlg.showModal();
+  inp.focus();
+}
+
+function normalizeTheme(raw) {
+  return raw === 'light' ? 'light' : 'dark';
+}
+
+function syncThemeButtons(activeTheme = normalizeTheme(document.documentElement.dataset.theme)) {
+  document.querySelectorAll('.theme-opt[data-set-theme]').forEach((btn) => {
+    const isActive = btn.dataset.setTheme === activeTheme;
+    btn.classList.toggle('active', isActive);
+    btn.setAttribute('aria-pressed', String(isActive));
+  });
+  const btnTheme = document.getElementById('btn-theme');
+  if (btnTheme) {
+    btnTheme.setAttribute('data-theme-current', activeTheme);
+    if (!btnTheme.querySelector('.theme-opt')) {
+      btnTheme.setAttribute('aria-label', activeTheme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode');
+      btnTheme.title = activeTheme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode';
+    }
+  }
+}
+
+function applyTheme(theme, { silent = false } = {}) {
+  const next = normalizeTheme(theme);
+  document.documentElement.dataset.theme = next;
+  localStorage.setItem('syslens-theme', next);
+  syncThemeButtons(next);
+  if (!silent) {
+    playHudSfx('ok', state.sfxEnabled);
+    toast(`Theme: ${next === 'light' ? 'Light Mode' : 'Dark Mode'}`, 'info');
+  }
+  render();
+}
+
+function toggleTheme() {
+  const cur = normalizeTheme(document.documentElement.dataset.theme);
+  applyTheme(cur === 'dark' ? 'light' : 'dark');
+}
+
+async function triggerShutdown() {
+  const res = await showConfirm({
+    title: 'Power Off SysLens Web App?',
+    bodyNodes: [
+      state.live
+        ? 'This cleanly stops the local telemetry server process (server.ps1 / server_macos.py) and releases its port immediately.'
+        : 'You are in Offline Demo Mode (no server running). This will show the stopped screen.',
+    ],
+    okText: 'Power Off App',
+  });
+  if (!res.ok) return;
+  if (pollTimer) clearInterval(pollTimer);
+  if (state.live) {
+    try { await apiPost('/api/shutdown', {}); } catch {}
+  }
+  state.live = false;
+  document.getElementById('shutdown-screen').hidden = false;
+}
+
+function bindChrome() {
+  const savedTheme = localStorage.getItem('syslens-theme');
+  const initialTheme = normalizeTheme(savedTheme);
+  document.documentElement.dataset.theme = initialTheme;
+  if (savedTheme !== initialTheme) localStorage.setItem('syslens-theme', initialTheme);
+  syncThemeButtons(initialTheme);
+
+  document.querySelectorAll('.nav-item').forEach((btn) => {
+    btn.addEventListener('click', () => ctx.navigate(btn.dataset.route));
+  });
+  document.getElementById('btn-menu')?.addEventListener('click', () => {
+    document.getElementById('sidebar')?.classList.toggle('open');
+  });
+  const themeOpts = document.querySelectorAll('.theme-opt[data-set-theme]');
+  themeOpts.forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const target = normalizeTheme(btn.dataset.setTheme);
+      if (document.documentElement.dataset.theme !== target) {
+        applyTheme(target);
+      } else {
+        syncThemeButtons(target);
+      }
+    });
+  });
+  const btnTheme = document.getElementById('btn-theme');
+  if (btnTheme && themeOpts.length === 0) {
+    btnTheme.addEventListener('click', toggleTheme);
+  }
+  document.getElementById('btn-sfx')?.addEventListener('click', (e) => {
+    state.sfxEnabled = !state.sfxEnabled;
+    e.currentTarget.setAttribute('aria-pressed', String(state.sfxEnabled));
+    playHudSfx('ok', state.sfxEnabled);
+    toast(state.sfxEnabled ? 'Sound effects enabled' : 'Sound effects muted', 'info');
+  });
+  document.getElementById('btn-cmd')?.addEventListener('click', openCommandPalette);
+  document.getElementById('btn-pause')?.addEventListener('click', (e) => {
+    state.paused = !state.paused;
+    e.currentTarget.setAttribute('aria-pressed', String(state.paused));
+    toast(state.paused ? 'Live telemetry paused' : 'Live telemetry resumed', 'info');
+  });
+  document.getElementById('btn-shutdown')?.addEventListener('click', triggerShutdown);
+  document.getElementById('btn-support')?.addEventListener('click', () => ctx.openSupportModal('support'));
+  document.getElementById('btn-suggest')?.addEventListener('click', () => ctx.openSupportModal('suggest'));
+  document.getElementById('btn-export-snap')?.addEventListener('click', () => ctx.exportSnapshot());
+  document.getElementById('detail-close')?.addEventListener('click', () => document.getElementById('detail-dialog')?.close());
+  document.getElementById('btn-retry-connect')?.addEventListener('click', () => {
+    document.getElementById('shutdown-screen').hidden = true;
+    loadDemoFallback();
+    render();
+  });
+
+  // Close command palette on backdrop click
+  document.getElementById('cmd-dialog').addEventListener('click', (e) => {
+    if (e.target.id === 'cmd-dialog') e.target.close();
+  });
+
+  // Keyboard shortcuts
+  document.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      openCommandPalette();
+    } else if (e.key === 'Escape' && state.treemapFullscreen) {
+      state.treemapFullscreen = false;
+      render();
+    }
+  });
+
+  // Local browser folder picker fallback (works even in demo mode!)
+  document.getElementById('dir-fallback-input').addEventListener('change', (e) => {
+    const files = e.target.files;
+    if (!files || !files.length) return;
+    state.scan = scanFileListToTree(files);
+    state.treemapStack = [state.scan.tree];
+    state.selectedNode = null;
+    state.route = 'treemap';
+    toast(`Mapped ${files.length.toLocaleString()} local files in ${state.scan.scanMs}ms`, 'ok');
+    render();
+  });
+
+  // Snapshot JSON import for cross-OS Win vs Mac comparison
+  document.getElementById('snap-import-input').addEventListener('change', async (e) => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    try {
+      const snap = JSON.parse(await f.text());
+      if (!snap.name || !snap.scores) throw new Error('Invalid SysLens snapshot format');
+      state.importedSnapshots.push(snap);
+      state.compareB = snap.id;
+      toast(`Imported "${snap.name}" for comparison!`, 'ok');
+      ctx.navigate('compare');
+    } catch (err) {
+      toast(`Snapshot import failed: ${err.message}`, 'err');
+    }
+    e.target.value = '';
+  });
+}
+
+async function init() {
+  bindChrome();
+  // Relative path works both on localhost AND GitHub Pages subpath (/syslens/)
+  apiGet('./data/winutil-apps.json').then((d) => { state.winutilApps = asArr(d); }).catch(() => {});
+  apiGet('./data/dns-profiles.json').then((d) => { state.dnsProfiles = asArr(d); }).catch(() => {});
+  try {
+    const info = await apiGet('/api/info');
+    state.live = true;
+    state.info = info;
+    state.installerPlatform = info.platform === 'macos' ? 'macos' : 'windows';
+    state.scanPath = info.platform === 'macos' ? '/' : 'C:\\';
+    const [tel, procs, tweaks, junk, apps] = await Promise.allSettled([
+      apiGet('/api/telemetry'),
+      apiGet('/api/processes'),
+      apiGet('/api/tweaks'),
+      apiGet('/api/junk'),
+      apiGet('/api/apps'),
+    ]);
+    if (tel.status === 'fulfilled') pushTelemetry(tel.value);
+    if (procs.status === 'fulfilled') {
+      state.processes = asArr(procs.value.processes);
+      state.totalMemBytes = procs.value.totalMemoryBytes || 0;
+    }
+    if (tweaks.status === 'fulfilled') state.tweaks = asArr(tweaks.value.tweaks);
+    if (junk.status === 'fulfilled') state.junk = asArr(junk.value.items);
+    if (apps.status === 'fulfilled') state.installedApps = asArr(apps.value.apps);
+    apiGet('/api/startup').then((s) => { state.startupApps = asArr(s.items); }).catch(() => {});
+    apiGet('/api/tweaks/backups').then((b) => { state.tweakBackups = asArr(b.backups); }).catch(() => {});
+    // Also grab a slightly second telemetry sample quickly so sparklines start alive
+    setTimeout(async () => {
+      try { pushTelemetry(await apiGet('/api/telemetry')); if (state.route === 'overview') render(); } catch {}
+    }, 600);
+    pollTimer = setInterval(pollLoop, 2500);
+  } catch {
+    loadDemoFallback();
+  }
+  render();
+}
+
+init();
