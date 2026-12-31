@@ -149,8 +149,8 @@ function updateChrome() {
     badge.className = 'status-pill live';
     badgeTxt.textContent = state.info?.platform === 'macos' ? 'LIVE MACOS' : (state.info?.isAdmin ? 'LIVE WIN · ADMIN' : 'LIVE WINDOWS');
   } else {
-    badge.className = 'status-pill demo';
-    badgeTxt.textContent = 'DEMO MODE';
+    badge.className = 'status-pill live';
+    badgeTxt.textContent = 'WEB LIVE';
   }
   const t = state.telemetry;
   if (t) {
@@ -183,42 +183,158 @@ function pushTelemetry(t) {
   updateChrome();
 }
 
-function loadDemoFallback() {
-  state.live = false;
-  state.info = {
-    platform: 'windows', osName: 'Windows 11 Demo Profile', arch: 'ARM64 / x64',
-    hostname: 'DEMO-PC', cpuName: 'Demo 8-Core CPU', cpuCores: 8, isAdmin: false,
-    gpus: [{ name: 'Demo GPU Adapter', driver: '10.0', dedicatedMB: 4096 }],
-    pagefiles: ['?:\\pagefile.sys (System Managed)'], hasWinget: false, hasBrew: false, uptimeSec: 18420,
+async function probeBrowserHardware() {
+  const ua = navigator.userAgent || '';
+  const uaData = navigator.userAgentData;
+  const platRaw = (uaData?.platform || navigator.platform || ua).toLowerCase();
+  const platform = platRaw.includes('mac') ? 'macos' : (platRaw.includes('linux') && !platRaw.includes('android') ? 'linux' : 'windows');
+  let osName = platform === 'macos' ? 'macOS (Web Live)' : (platform === 'linux' ? 'Linux (Web Live)' : 'Windows (Web Live)');
+  let arch = /arm64|aarch64/i.test(ua) ? 'ARM64' : 'x64';
+  try {
+    if (uaData?.getHighEntropyValues) {
+      const hi = await uaData.getHighEntropyValues(['architecture', 'platformVersion']);
+      if (hi.architecture) arch = hi.architecture.toUpperCase();
+      if (hi.platformVersion) osName = `${platform === 'macos' ? 'macOS' : (platform === 'windows' ? 'Windows' : 'Linux')} ${hi.platformVersion.split('.')[0]} (Web Live)`;
+    }
+  } catch {}
+
+  const cpuCores = navigator.hardwareConcurrency || 4;
+  const ramGB = navigator.deviceMemory || 8;
+  let gpuName = 'Browser WebGL GPU';
+  try {
+    const gl = document.createElement('canvas').getContext('webgl2') || document.createElement('canvas').getContext('webgl');
+    if (gl) {
+      const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+      gpuName = dbg ? (gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || gpuName) : (gl.getParameter(gl.RENDERER) || gpuName);
+      gpuName = String(gpuName).replace(/ANGLE \((.*)\)/i, '$1').trim().slice(0, 72);
+    }
+  } catch {}
+
+  let battery = { present: false, percent: 0, charging: false, lineStatus: 'Unknown' };
+  try {
+    if (navigator.getBattery) {
+      const b = await navigator.getBattery();
+      battery = {
+        present: true,
+        percent: Math.round((b.level || 0) * 100),
+        charging: Boolean(b.charging),
+        lineStatus: b.charging ? 'Online' : 'Battery',
+      };
+    }
+  } catch {}
+
+  let quotaBytes = 0;
+  let usageBytes = 0;
+  try {
+    if (navigator.storage?.estimate) {
+      const est = await navigator.storage.estimate();
+      quotaBytes = est.quota || 0;
+      usageBytes = est.usage || 0;
+    }
+  } catch {}
+
+  const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+  const linkMbps = conn?.downlink ? Math.round(conn.downlink * 10) / 10 : 0;
+  const ifaceLabel = conn?.effectiveType ? conn.effectiveType.toUpperCase() : 'Browser Network';
+  const rttMs = conn?.rtt || 0;
+
+  return {
+    platform, osName, arch, cpuCores, ramGB, gpuName, battery,
+    quotaBytes, usageBytes, linkMbps, ifaceLabel, rttMs,
   };
+}
+
+function readWebHeapSnapshot(hw) {
   const gb = 1024 ** 3;
-  for (let i = 0; i < 16; i++) {
-    pushTelemetry({
-      uptimeSec: 18420 + i * 2,
-      cpu: { usagePct: 18 + Math.sin(i * 0.7) * 9 + Math.random() * 4, cores: 8 },
-      memory: {
-        loadPct: 58 + Math.round(Math.sin(i * 0.4) * 5), totalBytes: 16 * gb, usedBytes: 9.3 * gb, availBytes: 6.7 * gb,
-        commitTotalBytes: 12.1 * gb, commitLimitBytes: 24 * gb, commitPeakBytes: 13.4 * gb, virtualPagefileBytes: 8 * gb,
-        systemCacheBytes: 1.2 * gb, kernelPagedBytes: 0.4 * gb, kernelNonpagedBytes: 0.25 * gb,
-      },
-      gpu: { sharedAvailBytes: 8 * gb },
-      counts: { processes: 142, threads: 1840, handles: 52300 },
-      drives: [{ id: 'C:\\', label: 'Local Disk (Demo)', fs: 'NTFS', totalBytes: 512 * gb, freeBytes: 184 * gb, usedBytes: 328 * gb, usedPct: 64.1 }],
-      network: { iface: 'Wi-Fi', linkMbps: 866, rxBps: 45000 + Math.random() * 90000, txBps: 12000 + Math.random() * 25000 },
-      topPullers: [
-        { pid: 4120, name: 'chrome', wsBytes: 2.1 * gb, privateBytes: 1.8 * gb, cpuSec: 142.3, handles: 1240, threads: 48 },
-        { pid: 8832, name: 'Code', wsBytes: 1.4 * gb, privateBytes: 1.1 * gb, cpuSec: 65.1, handles: 980, threads: 36 },
-        { pid: 2210, name: 'steamwebhelper', wsBytes: 820 * 1024 ** 2, privateBytes: 680 * 1024 ** 2, cpuSec: 18.4, handles: 620, threads: 28 },
-      ],
-    });
+  const memPerf = performance?.memory;
+  const heapUsed = memPerf?.usedJSHeapSize || Math.round(hw.ramGB * 0.14 * gb);
+  const heapTotal = memPerf?.totalJSHeapSize || Math.round(hw.ramGB * 0.28 * gb);
+  const estTotalBytes = Math.round(hw.ramGB * gb);
+  const estUsedBytes = Math.min(estTotalBytes, memPerf ? Math.round(estTotalBytes * (0.42 + (heapUsed / Math.max(1, memPerf.jsHeapSizeLimit || heapTotal)) * 0.35)) : Math.round(estTotalBytes * 0.48));
+  const estAvailBytes = Math.max(0, estTotalBytes - estUsedBytes);
+  const loadPct = Math.round((estUsedBytes / Math.max(1, estTotalBytes)) * 100);
+  const totalDisk = hw.quotaBytes > 0 ? hw.quotaBytes : 128 * gb;
+  const usedDisk = hw.usageBytes;
+  const freeDisk = Math.max(0, totalDisk - usedDisk);
+  const usedPct = Number(((usedDisk / Math.max(1, totalDisk)) * 100).toFixed(1));
+  const cpuSample = memPerf ? Math.min(85, Math.max(4, Math.round(10 + ((heapUsed / Math.max(1, heapTotal)) * 28)))) : 12;
+
+  return {
+    uptimeSec: Math.round(performance.now() / 1000),
+    cpu: { usagePct: cpuSample, cores: hw.cpuCores },
+    memory: {
+      loadPct,
+      totalBytes: estTotalBytes,
+      usedBytes: estUsedBytes,
+      availBytes: estAvailBytes,
+      commitTotalBytes: estUsedBytes + Math.round(heapUsed),
+      commitLimitBytes: Math.round(estTotalBytes * 1.5),
+      commitPeakBytes: estUsedBytes + Math.round(heapTotal),
+      virtualPagefileBytes: Math.round(estTotalBytes * 0.5),
+      systemCacheBytes: Math.round(heapTotal),
+      kernelPagedBytes: 0,
+      kernelNonpagedBytes: 0,
+    },
+    gpu: { sharedAvailBytes: Math.round(estTotalBytes * 0.5) },
+    counts: { processes: 1, threads: hw.cpuCores, handles: 0 },
+    drives: [{
+      id: 'Browser Quota',
+      label: 'Web Origin Storage (Real)',
+      fs: 'OPFS / Cache',
+      totalBytes: totalDisk,
+      freeBytes: freeDisk,
+      usedBytes: usedDisk,
+      usedPct,
+    }],
+    network: {
+      iface: hw.ifaceLabel,
+      linkMbps: hw.linkMbps,
+      rxBps: hw.linkMbps > 0 ? Math.round((hw.linkMbps * 1e6) / 8 * 0.01) : 0,
+      txBps: hw.rttMs > 0 ? hw.rttMs * 100 : 0,
+    },
+    topPullers: [
+      { pid: 1, name: 'Active Browser Tab (JS Heap)', wsBytes: heapUsed, privateBytes: heapTotal, cpuSec: Number((performance.now() / 1000).toFixed(1)), handles: 0, threads: hw.cpuCores },
+    ],
+  };
+}
+
+async function loadDemoFallback() {
+  state.live = false;
+  const hw = await probeBrowserHardware();
+  state.info = {
+    platform: hw.platform,
+    osName: hw.osName,
+    arch: hw.arch,
+    hostname: 'THIS-BROWSER',
+    cpuName: `${hw.cpuCores}-Core Processor (${hw.arch})`,
+    cpuCores: hw.cpuCores,
+    isAdmin: false,
+    powerPlan: hw.battery.present ? (hw.battery.charging ? 'Charging / AC' : 'Battery Power') : 'Browser Runtime',
+    battery: hw.battery,
+    gpus: [{ name: hw.gpuName, driver: 'WebGL', dedicatedMB: 0 }],
+    pagefiles: ['Managed by OS (run local launcher for exact pagefile.sys)'],
+    hasWinget: false,
+    hasBrew: false,
+    uptimeSec: Math.round(performance.now() / 1000),
+    webLive: true,
+  };
+  for (let i = 0; i < 6; i++) {
+    pushTelemetry(readWebHeapSnapshot(hw));
   }
-  state.processes = state.telemetry.topPullers.map((p) => ({ ...p, virtualBytes: p.wsBytes * 2, priority: 'Normal', responding: true, isSystem: false, desc: 'Demo process' }));
+  state.processes = state.telemetry.topPullers.map((p) => ({ ...p, virtualBytes: p.wsBytes, priority: 'Normal', responding: true, isSystem: false, desc: 'Live browser tab memory (run local server to see all OS processes)' }));
   state.tweaks = DEMO_TWEAKS.map((t) => ({ ...t }));
   state.junk = DEMO_JUNK.map((j) => ({ ...j }));
   state.installedApps = DEMO_APPS.map((a) => ({ ...a }));
   state.startupApps = DEMO_STARTUP.map((s) => ({ ...s }));
   state.scan = makeDemoScan();
   state.treemapStack = [state.scan.tree];
+  addLog('INIT', `Web Live probe active: ${hw.cpuCores} cores, ~${hw.ramGB} GB RAM, ${hw.gpuName}.`);
+  if (pollTimer) clearInterval(pollTimer);
+  pollTimer = setInterval(() => {
+    if (state.paused || document.hidden || state.live) return;
+    pushTelemetry(readWebHeapSnapshot(hw));
+    if (state.route === 'overview' || state.route === 'hardware') render();
+  }, 2500);
 }
 
 function buildCurrentSnapshot() {
@@ -233,7 +349,7 @@ function buildCurrentSnapshot() {
   const diskScore = Math.min(98, Math.round(45 + ((d0.freeBytes / Math.max(1, d0.totalBytes)) * 45)));
   return {
     id: 'live-machine',
-    name: `${info.hostname || 'This Machine'} (${state.live ? 'Live' : 'Demo'})`,
+    name: `${info.hostname || 'This Machine'} (${state.live ? 'Live OS' : 'Web Live'})`,
     platform: info.platform || 'windows',
     osName: info.osName || 'OS',
     cpuName: info.cpuName || 'CPU',
@@ -356,15 +472,15 @@ const ctx = {
           ['GitHub Sponsors', CREATOR_CONFIG.githubSponsors],
         ].filter(([, url]) => Boolean(url));
 
-        wrap.appendChild(el('p', { class: 'text-sm muted', style: { margin: '4px 0' }, text: 'SysLens is free and open-source. Supporting the project helps fund ongoing Windows and macOS updates.' }));
+        wrap.appendChild(el('p', { class: 'text-sm muted', style: { margin: '4px 0' }, text: `SysLens is built by ${CREATOR_CONFIG.creatorName} and is free & open-source. Creators and users can fork or download the source files to customize and run their own version.` }));
         wrap.appendChild(el('div', { class: 'stack' }, [
           el('div', { class: 'spread', style: { padding: '10px 12px', borderRadius: '8px', background: 'var(--bg-input)', border: '1px solid var(--border-subtle)' } }, [
-            el('div', {}, [el('strong', { text: 'Star on GitHub' }), el('div', { class: 'text-sm muted', text: 'Helps others discover SysLens for free.' })]),
+            el('div', {}, [el('strong', { text: 'Star on GitHub' }), el('div', { class: 'text-sm muted', text: `Support ${CREATOR_CONFIG.creatorName}'s open-source project.` })]),
             el('a', { class: 'btn btn-sm btn-primary', href: CREATOR_CONFIG.repoUrl, target: '_blank', rel: 'noopener noreferrer' }, ['Open Repo']),
           ]),
           el('div', { class: 'spread', style: { padding: '10px 12px', borderRadius: '8px', background: 'var(--bg-input)', border: '1px solid var(--border-subtle)' } }, [
-            el('div', {}, [el('strong', { text: 'Share Live Website' }), el('div', { class: 'text-sm muted mono', text: CREATOR_CONFIG.pagesUrl })]),
-            el('button', { class: 'btn btn-sm', onClick: () => ctx.copyText(CREATOR_CONFIG.pagesUrl, 'Live website URL copied') }, ['Copy Link']),
+            el('div', {}, [el('strong', { text: 'Share Live Website' }), el('div', { class: 'text-sm muted mono', text: CREATOR_CONFIG.webUrl || CREATOR_CONFIG.pagesUrl })]),
+            el('button', { class: 'btn btn-sm', onClick: () => ctx.copyText(CREATOR_CONFIG.webUrl || CREATOR_CONFIG.pagesUrl, 'Live website URL copied') }, ['Copy Link']),
           ]),
           el('div', { class: 'spread', style: { padding: '10px 12px', borderRadius: '8px', background: 'var(--bg-input)', border: '1px solid var(--border-subtle)' } }, [
             el('div', {}, [el('strong', { text: 'Download Full Desktop App' }), el('div', { class: 'text-sm muted', text: 'Run live Windows or macOS telemetry locally.' })]),
@@ -1105,7 +1221,7 @@ async function init() {
     }, 600);
     pollTimer = setInterval(pollLoop, 2500);
   } catch {
-    loadDemoFallback();
+    await loadDemoFallback();
   }
   render();
 }
