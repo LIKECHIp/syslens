@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://syslens-opal.vercel.app/sitemap.xml
