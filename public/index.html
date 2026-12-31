@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="syslens-token" content="__SYSLENS_TOKEN__" />
+  <meta name="description" content="SysLens — Cross-platform system monitor, interactive disk treemap visualizer, Task Manager, Windows vs macOS comparator, optimizer, force uninstaller, and software installer." />
+  <title>SysLens</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell" id="app-shell">
+    <!-- Quiet Top Bar -->
+    <header class="topbar" role="banner">
+      <div class="topbar-left">
+        <button type="button" class="icon-btn mobile-menu-btn" id="btn-menu" aria-label="Toggle navigation" aria-expanded="false">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        </button>
+        <div class="brand" role="img" aria-label="SysLens">
+          <svg class="brand-mark" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+            <rect x="2" y="2" width="11.5" height="13" rx="2" fill="var(--mono-1)"/>
+            <rect x="15.5" y="2" width="6.5" height="7" rx="1.5" fill="var(--mono-3)"/>
+            <rect x="15.5" y="11" width="6.5" height="4" rx="1.25" fill="var(--mono-2)"/>
+            <rect x="2" y="17" width="7.5" height="5" rx="1.5" fill="var(--mono-4)"/>
+            <rect x="11.5" y="17" width="10.5" height="5" rx="1.5" fill="var(--mono-5)"/>
+          </svg>
+          <span class="brand-name">SysLens</span>
+        </div>
+
+        <span class="status-pill" id="host-badge" title="Backend connection status">
+          <span class="pulse-dot" aria-hidden="true"></span>
+          <span id="host-badge-text">CONNECTING</span>
+        </span>
+      </div>
+
+      <div class="topbar-vitals" id="topbar-vitals" aria-label="Live system vitals">
+        <div class="vital-chip" data-vital="cpu">
+          <span class="vital-lbl">CPU</span>
+          <span class="vital-val num" id="top-cpu">—%</span>
+        </div>
+        <div class="vital-chip" data-vital="ram">
+          <span class="vital-lbl">RAM</span>
+          <span class="vital-val num" id="top-ram">—%</span>
+        </div>
+        <div class="vital-chip" data-vital="vram">
+          <span class="vital-lbl">Commit</span>
+          <span class="vital-val num" id="top-commit">—</span>
+        </div>
+        <div class="vital-chip" data-vital="disk">
+          <span class="vital-lbl">Disk</span>
+          <span class="vital-val num" id="top-disk">—%</span>
+        </div>
+        <div class="vital-chip vital-net" data-vital="net">
+          <span class="vital-lbl">Net</span>
+          <span class="vital-val num" id="top-net">—</span>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <button type="button" class="cmd-trigger" id="btn-cmd" title="Command Palette (Ctrl+K)" aria-label="Open command palette">
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <kbd>Ctrl K</kbd>
+        </button>
+
+        <div class="theme-switch" id="btn-theme" role="group" aria-label="Color theme">
+          <button type="button" class="theme-opt active" data-set-theme="dark" aria-pressed="true" title="Dark Mode">
+            <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79z"/></svg>
+            <span>Dark</span>
+          </button>
+          <button type="button" class="theme-opt" data-set-theme="light" aria-pressed="false" title="Light Mode">
+            <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+            <span>Light</span>
+          </button>
+        </div>
+
+        <button type="button" class="icon-btn" id="btn-pause" title="Pause / Resume live polling" aria-pressed="false" aria-label="Pause live updates">
+          <svg id="icon-pause" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Left Navigation Rail -->
+    <aside class="sidebar" id="sidebar" aria-label="Sidebar">
+      <nav class="nav" aria-label="Primary sections">
+        <div class="nav-group">
+          <div class="nav-group-label">Monitor</div>
+          <button type="button" class="nav-item active" data-route="overview">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
+            <span>Overview</span>
+          </button>
+          <button type="button" class="nav-item" data-route="treemap">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="11" height="18" rx="1.5"/><rect x="16" y="3" width="5" height="8" rx="1.5"/><rect x="16" y="13" width="5" height="8" rx="1.5"/></svg>
+            <span>Storage Map</span>
+          </button>
+          <button type="button" class="nav-item" data-route="processes">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg>
+            <span>Task Manager</span>
+            <span class="nav-count num" id="nav-proc-count">—</span>
+          </button>
+          <button type="button" class="nav-item" data-route="hardware">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></svg>
+            <span>Hardware &amp; RAM</span>
+          </button>
+        </div>
+
+        <div class="nav-group">
+          <div class="nav-group-label">Intelligence</div>
+          <button type="button" class="nav-item" data-route="compatibility">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
+            <span>Compatibility</span>
+          </button>
+          <button type="button" class="nav-item" data-route="ai-radar">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></svg>
+            <span>AI API Directory</span>
+          </button>
+        </div>
+
+        <div class="nav-group">
+          <div class="nav-group-label">Cross-OS</div>
+          <button type="button" class="nav-item" data-route="compare">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h8v12H3zM13 6h8v12h-8z"/></svg>
+            <span>Win vs Mac</span>
+          </button>
+        </div>
+
+        <div class="nav-group">
+          <div class="nav-group-label">Optimize</div>
+          <button type="button" class="nav-item" data-route="tweaks">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2" fill="var(--bg-sidebar)"/><circle cx="15" cy="12" r="2" fill="var(--bg-sidebar)"/><circle cx="8" cy="18" r="2" fill="var(--bg-sidebar)"/></svg>
+            <span>Registry &amp; Tweaks</span>
+          </button>
+          <button type="button" class="nav-item" data-route="gaming">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 12h4M8 10v4M15 13h.01M18 11h.01"/><rect x="2" y="6" width="20" height="12" rx="4"/></svg>
+            <span>Gaming Mode</span>
+          </button>
+          <button type="button" class="nav-item" data-route="cleanup">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>
+            <span>Cleanup &amp; Health</span>
+          </button>
+        </div>
+
+        <div class="nav-group">
+          <div class="nav-group-label">Software</div>
+          <button type="button" class="nav-item" data-route="uninstaller">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l2-1.14"/><path d="m16 16 5 5M21 16l-5 5"/></svg>
+            <span>Force Uninstaller</span>
+          </button>
+          <button type="button" class="nav-item" data-route="installer">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 19h16"/></svg>
+            <span>App Installer</span>
+          </button>
+        </div>
+      </nav>
+
+      <div class="sidebar-footer" id="sidebar-footer">
+        <div class="host-mini">
+          <div class="host-mini-title" id="mini-host">Local Machine</div>
+          <div class="host-mini-sub" id="mini-os">Detecting hardware…</div>
+          <div class="host-mini-meta" id="mini-meta">—</div>
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm full-w" id="btn-support" title="Support the creator of SysLens">
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20.5 4.5 13a4.6 4.6 0 0 1 6.5-6.5L12 7.5l1-1a4.6 4.6 0 0 1 6.5 6.5z"/></svg>
+          <span>Support Creator</span>
+        </button>
+        <button type="button" class="btn btn-ghost btn-sm full-w" id="btn-suggest" title="Send a feature idea or bug report">
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          <span>Suggestions</span>
+        </button>
+        <button type="button" class="btn btn-ghost btn-sm full-w" id="btn-export-snap">
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
+          <span>Export OS Snapshot</span>
+        </button>
+        <div class="sidebar-footer-actions">
+          <button type="button" class="icon-btn" id="btn-sfx" title="Toggle sound effects" aria-pressed="false" aria-label="Toggle sound effects">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+          </button>
+          <button type="button" class="btn-power" id="btn-shutdown" title="Turn off the SysLens local web app server">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v10"/><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/></svg>
+            <span>Power Off</span>
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Dynamic Workspace -->
+    <main class="main" id="main-content" tabindex="-1">
+      <div id="view-root" class="view-root"></div>
+    </main>
+  </div>
+
+  <!-- Confirmation / Action Modal -->
+  <dialog id="confirm-dialog" class="modal">
+    <form method="dialog" class="modal-card">
+      <div class="modal-head">
+        <h3 id="confirm-title">Confirm Action</h3>
+        <button type="submit" value="cancel" class="icon-btn" aria-label="Close dialog">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="modal-body" id="confirm-body"></div>
+      <div class="modal-options" id="confirm-options"></div>
+      <div class="modal-foot">
+        <button type="submit" value="cancel" class="btn btn-ghost">Cancel</button>
+        <button type="submit" value="ok" class="btn btn-danger" id="confirm-ok-btn">Confirm</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Process Detail Drawer Modal -->
+  <dialog id="detail-dialog" class="modal modal-wide">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="detail-title">Details</h3>
+        <button type="button" class="icon-btn" id="detail-close" aria-label="Close">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="modal-body" id="detail-body"></div>
+      <div class="modal-foot" id="detail-foot"></div>
+    </div>
+  </dialog>
+
+  <!-- Command Palette (Ctrl+K) -->
+  <dialog id="cmd-dialog" class="modal cmd-modal">
+    <div class="modal-card cmd-card">
+      <div class="cmd-input-row">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input type="text" id="cmd-input" placeholder="Jump to view, scan drive, toggle theme, run action…" autocomplete="off" />
+        <kbd>ESC</kbd>
+      </div>
+      <div class="cmd-list" id="cmd-list" role="listbox"></div>
+    </div>
+  </dialog>
+
+  <!-- Hidden Directory Input Fallback for browser-local treemap scanning -->
+  <input type="file" id="dir-fallback-input" webkitdirectory multiple hidden />
+  <!-- Hidden Snapshot Import Input -->
+  <input type="file" id="snap-import-input" accept="application/json,.json" hidden />
+
+  <!-- Floating Tooltip for Treemap -->
+  <div id="treemap-tooltip" class="treemap-tooltip" role="tooltip" hidden></div>
+
+  <!-- Server Stopped Overlay -->
+  <div id="shutdown-screen" class="shutdown-screen" hidden>
+    <div class="shutdown-card">
+      <div class="shutdown-icon">
+        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v10"/><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/></svg>
+      </div>
+      <h2>SysLens Server Stopped</h2>
+      <p>The local telemetry process has shut down cleanly and released its port. You may close this browser tab safely.</p>
+      <p class="shutdown-hint">To start again, run <code>Start-Windows.bat</code> or <code>Start-macOS.command</code>.</p>
+      <button type="button" class="btn btn-primary" id="btn-retry-connect">Switch to Offline Demo Mode</button>
+    </div>
+  </div>
+
+  <!-- Toast Stack -->
+  <div id="toast-region" class="toast-region" aria-live="polite" aria-atomic="true"></div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
