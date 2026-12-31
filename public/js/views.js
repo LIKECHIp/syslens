@@ -180,10 +180,10 @@ export function renderOverview(root, ctx) {
 
   if (!state.live) {
     root.appendChild(el('div', { class: 'banner banner-warn' }, [
-      el('span', { text: 'Web preview mode. Download the app and run Start-Windows.bat or Start-macOS.command for live telemetry and system controls.' }),
+      el('span', { text: 'Web Live Mode — Showing real browser-detected CPU, GPU, RAM, storage quota, network & battery. Browsers sandbox direct Registry, process kill, and disk deletion; download the source files to run full OS control or build your own version.' }),
       el('div', { class: 'row' }, [
-        el('a', { class: 'btn btn-sm btn-primary', href: CREATOR_CONFIG.zipUrl, target: '_blank', rel: 'noopener noreferrer' }, ['Download App']),
-        el('button', { class: 'btn btn-sm', onClick: () => ctx.openFolderPicker() }, ['Scan Local Folder']),
+        el('a', { class: 'btn btn-sm btn-primary', href: CREATOR_CONFIG.zipUrl, target: '_blank', rel: 'noopener noreferrer' }, ['Download Source']),
+        el('button', { class: 'btn btn-sm', onClick: () => ctx.openFolderPicker() }, ['Scan Real Folder']),
       ]),
     ]));
   }
