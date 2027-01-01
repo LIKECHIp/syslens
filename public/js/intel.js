@@ -1,4 +1,4 @@
-// SysLens Jarvis Intel: Free AI API Radar, Best/Cheapest Models (LLM + ASR/Speech) & PC Compatibility Engines
+// SysLens AI Intel: Free AI API Radar, Best/Cheapest Models (LLM + ASR/Speech) & PC Compatibility Engines
 
 export const AI_API_PROVIDERS = [
   {
@@ -31,7 +31,7 @@ export const AI_API_PROVIDERS = [
     endpoint: 'https://api.groq.com/openai/v1',
     url: 'https://console.groq.com/keys',
     pricingUrl: 'https://groq.com/pricing/',
-    note: 'Fastest token speeds for real-time Jarvis voice/chat assistants and Whisper transcription.',
+    note: 'Fastest token speeds for real-time SysLens AI voice/chat assistants and Whisper transcription.',
   },
   {
     id: 'openrouter',
@@ -63,7 +63,7 @@ export const AI_API_PROVIDERS = [
     endpoint: 'https://api.deepgram.com/v1/listen',
     url: 'https://console.deepgram.com/',
     pricingUrl: 'https://deepgram.com/pricing',
-    note: 'Top pick for accurate, ultra-low-cost real-time voice-to-text & Jarvis mic commands.',
+    note: 'Top pick for accurate, ultra-low-cost real-time voice-to-text & SysLens AI mic commands.',
   },
   {
     id: 'cloudflare-ai',
