@@ -32,14 +32,20 @@ export function renderCompatibility(root, ctx) {
 
   root.appendChild(head(
     'System Compatibility',
-    `Hardware profile: ${info.cpuName || 'CPU'} · ${hw.ramGB.toFixed(1)} GB RAM · ${hw.dedVramGB > 0 ? Math.round(hw.dedVramGB * 1024) + ' MB VRAM' : 'Shared GPU'} · ${hw.bestDiskFreeGB.toFixed(0)} GB free · ${info.arch || '64-bit'}`,
+    `Hardware profile${hw.hasOverride ? ' (manual override)' : ''}: ${info.cpuName || 'CPU'} · ${hw.ramGB.toFixed(1)} GB RAM · ${hw.dedVramGB > 0 ? Math.round(hw.dedVramGB * 1024) + ' MB VRAM' : 'Shared GPU'} · ${hw.bestDiskFreeGB.toFixed(0)} GB free · ${hw.arch || '64-bit'}`,
     [
+      el('button', { class: 'btn btn-ghost', onClick: () => ctx.openSpecOverrideModal() }, [
+        hw.hasOverride ? 'Edit Specs (Custom)' : 'Edit Exact Specs',
+      ]),
       el('button', { class: 'btn btn-primary', onClick: () => ctx.navigate('ai-radar') }, [
         'AI API Directory',
         svgIcon('arrow-right', 13),
       ]),
     ]
   ));
+  if (!state.live && info.ramCapped && !hw.hasOverride) {
+    root.appendChild(el('div', { class: 'perm-note', style: { marginTop: '0', marginBottom: '12px' }, text: 'Browsers cap automatic RAM detection at 8 GB for privacy. If your PC has 16 GB, 32 GB, or a dedicated GPU, click "Edit Exact Specs" above for accurate game and local AI scores.' }));
+  }
 
   root.appendChild(el('div', { class: 'grid-4' }, [
     el('div', { class: 'kpi-card' }, [
