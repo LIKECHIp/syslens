@@ -16,31 +16,144 @@ const BYOK_PROVIDERS = {
   gemini: {
     label: 'Google AI Studio (Gemini)',
     url: 'https://aistudio.google.com/apikey',
-    model: 'gemini-2.0-flash',
-    endpoint: (key) => `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(key)}`,
+    model: 'gemini-3.8-flash',
+    endpoint: (key, model) => {
+      const m = String(model || 'gemini-3.8-flash').replace(/^models\//, '').trim() || 'gemini-3.8-flash';
+      return `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent?key=${encodeURIComponent(key)}`;
+    },
+    modelsUrl: (key) => `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(key)}`,
+    kind: 'gemini',
   },
   groq: {
-    label: 'Groq Cloud (Llama 3.3 70B)',
+    label: 'Groq Cloud',
     url: 'https://console.groq.com/keys',
-    model: 'llama-3.3-70b-versatile',
+    model: '',
     endpoint: () => 'https://api.groq.com/openai/v1/chat/completions',
+    modelsUrl: () => 'https://api.groq.com/openai/v1/models',
+    kind: 'openai',
   },
   openrouter: {
     label: 'OpenRouter (:free / Any)',
     url: 'https://openrouter.ai/models?max_price=0',
     model: 'openrouter/free',
     endpoint: () => 'https://openrouter.ai/api/v1/chat/completions',
+    modelsUrl: () => 'https://openrouter.ai/api/v1/models',
+    kind: 'openai',
+  },
+  openai: {
+    label: 'OpenAI',
+    url: 'https://platform.openai.com/api-keys',
+    model: '',
+    endpoint: () => 'https://api.openai.com/v1/chat/completions',
+    modelsUrl: () => 'https://api.openai.com/v1/models',
+    kind: 'openai',
+  },
+  deepseek: {
+    label: 'DeepSeek',
+    url: 'https://platform.deepseek.com/api_keys',
+    model: '',
+    endpoint: () => 'https://api.deepseek.com/v1/chat/completions',
+    modelsUrl: () => 'https://api.deepseek.com/v1/models',
+    kind: 'openai',
+  },
+  mistral: {
+    label: 'Mistral AI',
+    url: 'https://console.mistral.ai/api-keys',
+    model: '',
+    endpoint: () => 'https://api.mistral.ai/v1/chat/completions',
+    modelsUrl: () => 'https://api.mistral.ai/v1/models',
+    kind: 'openai',
+  },
+  cerebras: {
+    label: 'Cerebras Cloud',
+    url: 'https://cloud.cerebras.ai/',
+    model: '',
+    endpoint: () => 'https://api.cerebras.ai/v1/chat/completions',
+    modelsUrl: () => 'https://api.cerebras.ai/v1/models',
+    kind: 'openai',
+  },
+  sambanova: {
+    label: 'SambaNova Cloud',
+    url: 'https://cloud.sambanova.ai/',
+    model: '',
+    endpoint: () => 'https://api.sambanova.ai/v1/chat/completions',
+    modelsUrl: () => 'https://api.sambanova.ai/v1/models',
+    kind: 'openai',
+  },
+  nvidia: {
+    label: 'NVIDIA NIM',
+    url: 'https://build.nvidia.com/',
+    model: '',
+    endpoint: () => 'https://integrate.api.nvidia.com/v1/chat/completions',
+    modelsUrl: () => 'https://integrate.api.nvidia.com/v1/models',
+    kind: 'openai',
+  },
+  ollama: {
+    label: 'Local Ollama (No Key)',
+    url: 'https://ollama.com/download',
+    model: '',
+    endpoint: () => 'http://127.0.0.1:11434/v1/chat/completions',
+    modelsUrl: () => 'http://127.0.0.1:11434/v1/models',
+    kind: 'openai',
+    noKey: true,
+  },
+  custom: {
+    label: 'Custom OpenAI-Compatible URL',
+    url: 'https://openrouter.ai/models',
+    model: '',
+    endpoint: (_, __, baseUrl) => `${String(baseUrl || '').replace(/\/+$/, '')}/chat/completions`,
+    modelsUrl: (_, baseUrl) => `${String(baseUrl || '').replace(/\/+$/, '')}/models`,
+    kind: 'openai',
   },
 };
 
 function loadByokConfig() {
   try {
     const raw = localStorage.getItem(BYOK_KEY_STORAGE) || localStorage.getItem('syslens-jarvis-byok');
-    if (!raw) return { provider: 'gemini', apiKey: '', model: '' };
-    return { provider: 'gemini', apiKey: '', model: '', ...JSON.parse(raw) };
+    if (!raw) return { provider: 'gemini', apiKey: '', model: '', baseUrl: '' };
+    const cfg = { provider: 'gemini', apiKey: '', model: '', baseUrl: '', ...JSON.parse(raw) };
+    // Auto-migrate retired Gemini default
+    if (cfg.provider === 'gemini' && /^models\/gemini-(1\.5|2\.0)-|^gemini-(1\.5|2\.0)-/i.test(cfg.model || '')) {
+      cfg.model = '';
+    }
+    return cfg;
   } catch {
-    return { provider: 'gemini', apiKey: '', model: '' };
+    return { provider: 'gemini', apiKey: '', model: '', baseUrl: '' };
   }
+}
+
+async function discoverModels(cfg) {
+  const spec = BYOK_PROVIDERS[cfg.provider];
+  if (!spec) return [];
+  const url = cfg.provider === 'custom'
+    ? spec.modelsUrl(cfg.apiKey, cfg.baseUrl)
+    : spec.modelsUrl(cfg.apiKey);
+  const headers = spec.kind === 'gemini'
+    ? {}
+    : (cfg.apiKey ? { Authorization: `Bearer ${cfg.apiKey}` } : {});
+  const res = await fetch(url, { method: 'GET', headers });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data?.error?.message || `HTTP ${res.status}`);
+
+  if (spec.kind === 'gemini') {
+    const list = (data.models || [])
+      .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
+      .map((m) => String(m.name || '').replace(/^models\//, ''))
+      .filter((id) => id && !/embedding|imagen|veo|tts|audio|live|aqa/i.test(id));
+    list.sort((a, b) => {
+      const score = (x) => (/flash/i.test(x) ? 10 : 0) + (parseFloat((x.match(/(\d+\.\d+|\d+)/) || [0])[0]) || 0) - (/lite|exp|preview/i.test(x) ? 0.4 : 0);
+      return score(b) - score(a);
+    });
+    return list;
+  }
+
+  const list = (data.data || [])
+    .map((m) => String(m.id || ''))
+    .filter((id) => id && !/whisper|tts|embed|moderation|guard|rerank|dall-e|audio|image/i.test(id));
+  if (cfg.provider === 'openrouter') {
+    list.sort((a, b) => ((/:free$/i.test(b) || b === 'openrouter/free') ? 1 : 0) - ((/:free$/i.test(a) || a === 'openrouter/free') ? 1 : 0));
+  }
+  return list;
 }
 
 function saveByokConfig(cfg) {
@@ -268,6 +381,42 @@ function localAiReply(promptRaw, state) {
   };
 }
 
+async function callProviderOnce(prompt, sysPrompt, cfg, modelName) {
+  const spec = BYOK_PROVIDERS[cfg.provider];
+  if (!spec) throw new Error(`Unsupported provider: ${cfg.provider}`);
+  if (spec.kind === 'gemini') {
+    const res = await fetch(spec.endpoint(cfg.apiKey, modelName), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: sysPrompt }] },
+        contents: [{ role: 'user', parts: [{ text: prompt }] }],
+        generationConfig: { temperature: 0.35, maxOutputTokens: 450 },
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data?.error?.message || `HTTP ${res.status}`);
+    return data?.candidates?.[0]?.content?.parts?.map((x) => x.text).join('') || 'No response text.';
+  }
+
+  const url = cfg.provider === 'custom' ? spec.endpoint(cfg.apiKey, modelName, cfg.baseUrl) : spec.endpoint();
+  const headers = { 'Content-Type': 'application/json' };
+  if (cfg.apiKey) headers.Authorization = `Bearer ${cfg.apiKey}`;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      model: modelName,
+      messages: [{ role: 'system', content: sysPrompt }, { role: 'user', content: prompt }],
+      max_tokens: 450,
+      temperature: 0.35,
+    }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data?.error?.message || `HTTP ${res.status}`);
+  return data?.choices?.[0]?.message?.content || 'No response text.';
+}
+
 async function queryByokProvider(prompt, state, cfg) {
   const sysPrompt = `You are SysLens AI, the calm, concise, intelligent system assistant inside SysLens by Opal.
 Refuse requests to disable Windows Defender, bypass antivirus, or help with piracy. Never recommend unsafe raw voltage overclocking.
@@ -285,41 +434,50 @@ You can ACTUALLY perform safe actions inside the app by including one or more ta
 - [[ACTION:{"type":"open_auth"}]]
 Only emit an ACTION tag when the user asks you to do/open/switch/run something.
 Real telemetry:\n${buildSystemTelemetryContext(state)}`;
-  const p = cfg.provider;
-  const model = (cfg.model || '').trim() || BYOK_PROVIDERS[p]?.model || 'gemini-2.0-flash';
+  const spec = BYOK_PROVIDERS[cfg.provider];
+  if (!spec) throw new Error('Unknown AI provider.');
 
-  if (p === 'gemini') {
-    const res = await fetch(BYOK_PROVIDERS.gemini.endpoint(cfg.apiKey), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: sysPrompt }] },
-        contents: [{ role: 'user', parts: [{ text: prompt }] }],
-        generationConfig: { temperature: 0.35, maxOutputTokens: 450 },
-      }),
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data?.error?.message || `HTTP ${res.status}`);
-    const raw = data?.candidates?.[0]?.content?.parts?.map((x) => x.text).join('') || 'No response text.';
-    const parsed = parseActionTags(raw);
-    return { tag: 'AI·EXEC', text: parsed.text, autoActions: parsed.autoActions, speak: parsed.text.slice(0, 180).replace(/[`*#]/g, '') };
+  // Choose model: user override -> cached auto-discovered -> live discoverModels() -> provider hint
+  let model = (cfg.model || '').replace(/^models\//, '').trim();
+  if (!model) {
+    try {
+      const liveList = await discoverModels(cfg);
+      if (liveList.length) {
+        model = liveList[0];
+        cfg.model = model;
+        saveByokConfig(cfg);
+      }
+    } catch {}
+  }
+  if (!model) model = spec.model || 'gemini-3.8-flash';
+
+  let raw;
+  try {
+    raw = await callProviderOnce(prompt, sysPrompt, cfg, model);
+  } catch (err) {
+    const msg = String(err.message || '');
+    // Auto-recover if provider tells us a newer replacement model or model is retired/404
+    const hintMatch = msg.match(/use\s+(?:models\/)?([A-Za-z0-9._:\-\/]+)/i);
+    if (hintMatch && hintMatch[1] && hintMatch[1] !== model) {
+      model = hintMatch[1].replace(/^models\//, '').replace(/[.,;]+$/, '');
+      raw = await callProviderOnce(prompt, sysPrompt, cfg, model);
+      cfg.model = model;
+      saveByokConfig(cfg);
+    } else if (/not found|no longer available|deprecated|decommissioned|does not exist|invalid model/i.test(msg)) {
+      const liveList = await discoverModels(cfg);
+      const next = liveList.find((id) => id !== model);
+      if (!next) throw err;
+      raw = await callProviderOnce(prompt, sysPrompt, cfg, next);
+      model = next;
+      cfg.model = next;
+      saveByokConfig(cfg);
+    } else {
+      throw err;
+    }
   }
 
-  const res = await fetch(BYOK_PROVIDERS[p].endpoint(), {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.apiKey}` },
-    body: JSON.stringify({
-      model,
-      messages: [{ role: 'system', content: sysPrompt }, { role: 'user', content: prompt }],
-      max_tokens: 450,
-      temperature: 0.35,
-    }),
-  });
-  const data = await res.json();
-  if (!res.ok) throw new Error(data?.error?.message || `HTTP ${res.status}`);
-  const raw = data?.choices?.[0]?.message?.content || 'No response text.';
   const parsed = parseActionTags(raw);
-  return { tag: 'AI·EXEC', text: parsed.text, autoActions: parsed.autoActions, speak: parsed.text.slice(0, 180).replace(/[`*#]/g, '') };
+  return { tag: `AI · ${model}`, text: parsed.text, autoActions: parsed.autoActions, speak: parsed.text.slice(0, 180).replace(/[`*#]/g, '') };
 }
 
 function runAction(act, ctx, sendPrompt) {
@@ -405,7 +563,7 @@ export function renderSysLensAI(root, ctx) {
 
     try {
       let reply;
-      if (byok.apiKey) {
+      if (byok.apiKey || BYOK_PROVIDERS[byok.provider]?.noKey) {
         try {
           reply = await queryByokProvider(text, state, byok);
         } catch (err) {
@@ -467,29 +625,61 @@ export function renderSysLensAI(root, ctx) {
     const provSel = el('select', { class: 'select', 'aria-label': 'AI Provider' }, Object.entries(BYOK_PROVIDERS).map(([k, v]) =>
       el('option', { value: k, selected: byok.provider === k }, [v.label])
     ));
-    const keyInp = el('input', { class: 'input', type: 'password', placeholder: 'Paste your API key (stored locally only)', value: byok.apiKey || '', style: { flex: '1', minWidth: '200px' } });
-    const modInp = el('input', { class: 'input', type: 'text', placeholder: `Default: ${BYOK_PROVIDERS[byok.provider]?.model}`, value: byok.model || '', style: { minWidth: '180px' } });
+    const keyInp = el('input', { class: 'input', type: 'password', placeholder: 'Paste API key (blank for local Ollama)', value: byok.apiKey || '', style: { flex: '1', minWidth: '200px' } });
+    const baseInp = el('input', { class: 'input', type: 'text', placeholder: 'Custom Base URL (e.g. https://api.example.com/v1)', value: byok.baseUrl || '', style: { flex: '1', minWidth: '220px', display: byok.provider === 'custom' ? '' : 'none' } });
+    const modInp = el('input', { class: 'input', type: 'text', placeholder: 'Auto-detect latest model (or enter ID)', value: byok.model || '', list: 'syslens-model-list', style: { minWidth: '220px', flex: '1' } });
+    const modList = el('datalist', { id: 'syslens-model-list' });
+    const portalLink = el('a', { class: 'btn btn-sm btn-ghost', href: BYOK_PROVIDERS[byok.provider]?.url || 'https://aistudio.google.com/apikey', target: '_blank', rel: 'noopener noreferrer' }, ['Get Key', svgIcon('external', 12)]);
+
+    provSel.addEventListener('change', () => {
+      baseInp.style.display = provSel.value === 'custom' ? '' : 'none';
+      portalLink.href = BYOK_PROVIDERS[provSel.value]?.url || 'https://aistudio.google.com/apikey';
+      modInp.value = '';
+      clearEl(modList);
+    });
+
+    const detectBtn = el('button', {
+      type: 'button',
+      class: 'btn btn-sm btn-ghost',
+      onClick: async () => {
+        detectBtn.disabled = true;
+        detectBtn.textContent = 'Detecting…';
+        try {
+          const found = await discoverModels({ provider: provSel.value, apiKey: keyInp.value.trim(), baseUrl: baseInp.value.trim() });
+          clearEl(modList);
+          found.slice(0, 60).forEach((m) => modList.appendChild(el('option', { value: m })));
+          if (found.length) { modInp.value = found[0]; ctx.toast?.(`Found ${found.length} live model(s). Selected: ${found[0]}`, 'ok'); }
+          else { ctx.toast?.('No compatible chat models returned.', 'warn'); }
+        } catch (err) {
+          ctx.toast?.(`Model lookup failed: ${err.message}`, 'err');
+        } finally {
+          detectBtn.disabled = false;
+          detectBtn.textContent = 'Fetch Live Models';
+        }
+      },
+    }, ['Fetch Live Models']);
 
     root.appendChild(el('section', { class: 'card stack' }, [
       el('div', { class: 'spread' }, [
-        el('strong', { text: 'Bring Your Own API Key (Action Execution Enabled)' }),
-        el('a', { class: 'btn btn-sm btn-ghost', href: BYOK_PROVIDERS[byok.provider]?.url || 'https://aistudio.google.com/apikey', target: '_blank', rel: 'noopener noreferrer' }, ['Get Free Key', svgIcon('external', 12)]),
+        el('strong', { text: 'Universal BYOK AI Engine (Auto Model Detection)' }),
+        portalLink,
       ]),
-      el('p', { class: 'text-sm muted', style: { margin: '0' }, text: 'Keys never leave your device except to call your selected provider directly over HTTPS. Safe allowlisted actions execute automatically when you ask.' }),
-      el('div', { class: 'row' }, [provSel, keyInp, modInp]),
+      el('p', { class: 'text-sm muted', style: { margin: '0' }, text: 'Works with Gemini, Groq, OpenRouter, OpenAI, DeepSeek, Mistral, Cerebras, SambaNova, NVIDIA NIM, local Ollama, or any OpenAI-compatible URL. Leave Model blank to auto-pick the latest live model your key supports — auto-recovers if a model retires.' }),
+      el('div', { class: 'row' }, [provSel, keyInp, baseInp]),
+      el('div', { class: 'row' }, [modInp, modList, detectBtn]),
       el('div', { class: 'row', style: { justifyContent: 'flex-end' } }, [
-        el('button', { type: 'button', class: 'btn btn-sm btn-ghost', onClick: () => { byok = { provider: 'gemini', apiKey: '', model: '' }; saveByokConfig(byok); state.aiShowSettings = false; ctx.toast?.('Cleared key — local engine active.', 'info'); ctx.render(); } }, ['Clear Key']),
+        el('button', { type: 'button', class: 'btn btn-sm btn-ghost', onClick: () => { byok = { provider: 'gemini', apiKey: '', model: '', baseUrl: '' }; saveByokConfig(byok); state.aiShowSettings = false; ctx.toast?.('Cleared key — local engine active.', 'info'); ctx.render(); } }, ['Clear Key']),
         el('button', {
           type: 'button',
           class: 'btn btn-sm btn-primary',
           onClick: () => {
-            byok = { provider: provSel.value, apiKey: keyInp.value.trim(), model: modInp.value.trim() };
+            byok = { provider: provSel.value, apiKey: keyInp.value.trim(), model: modInp.value.trim(), baseUrl: baseInp.value.trim() };
             saveByokConfig(byok);
             state.aiShowSettings = false;
-            ctx.toast?.(byok.apiKey ? `Connected ${BYOK_PROVIDERS[byok.provider].label} (action mode on).` : 'Saved.', 'ok');
+            ctx.toast?.((byok.apiKey || BYOK_PROVIDERS[byok.provider]?.noKey) ? `Connected ${BYOK_PROVIDERS[byok.provider].label} (${byok.model || 'auto model'}).` : 'Saved.', 'ok');
             ctx.render();
           },
-        }, ['Save Key Locally']),
+        }, ['Save Locally']),
       ]),
     ]));
   }
