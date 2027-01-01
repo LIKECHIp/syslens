@@ -15,7 +15,7 @@ import { TreemapRenderer, getMonoCategoryTone } from './treemap.js';
 import { drawMultiLineChart, drawRadarChart, drawRingGauge } from './charts.js';
 import { buildArcReactorCore, buildHudDial, buildRadarScope } from './hud-widgets.js';
 import { mountCore3D } from './core3d.js';
-import { buildJarvisAdvisor } from './modules-pro.js';
+import { buildSmartAdvisor } from './modules-pro.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -192,11 +192,11 @@ export function renderOverview(root, ctx) {
 
   const arcCore = buildArcReactorCore(health.score, health.score >= 80 ? 'Optimal' : health.score >= 60 ? 'Advisory' : 'High Load', scoreColor);
   const core3dCanvas = el('canvas', { class: 'core3d-canvas', 'aria-label': 'Interactive 3D system hardware core — drag to rotate' });
-  const advisorTips = buildJarvisAdvisor(state);
+  const advisorTips = buildSmartAdvisor(state);
   const heroAskInput = el('input', {
     class: 'jarvis-hero-input',
     type: 'text',
-    placeholder: 'Ask J.A.R.V.I.S. — e.g. "boost FPS safely" or "what AI model fits my RAM?"',
+    placeholder: 'Tell SysLens AI what to do — e.g. "benchmark dns", "switch to light mode", "boost FPS"',
     autocomplete: 'off',
   });
 
@@ -210,12 +210,12 @@ export function renderOverview(root, ctx) {
         onSubmit: (e) => {
           e.preventDefault();
           const val = heroAskInput.value.trim() || 'status';
-          state.jarvisPendingPrompt = val;
-          ctx.navigate('jarvis');
+          state.aiPendingPrompt = val;
+          ctx.navigate('syslens-ai');
         },
       }, [
         heroAskInput,
-        el('button', { type: 'submit', class: 'btn btn-sm btn-primary' }, ['Ask J.A.R.V.I.S.']),
+        el('button', { type: 'submit', class: 'btn btn-sm btn-primary' }, ['Ask SysLens AI']),
       ]),
       el('div', { class: 'hero-tags' }, [
         el('span', { class: 'bento-stamp', text: info.osName || 'OS' }),
@@ -246,7 +246,7 @@ export function renderOverview(root, ctx) {
     ]),
   ]));
 
-  // Smart Jarvis Advisor Bento Strip
+  // Smart SysLens Advisor Bento Strip
   if (advisorTips.length) {
     root.appendChild(el('section', { class: 'advisor-grid', 'aria-label': 'Smart system recommendations' }, advisorTips.map((tip) =>
       el('article', { class: 'advisor-card' }, [
