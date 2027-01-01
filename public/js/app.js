@@ -70,6 +70,9 @@ const state = {
   compareA: 'live-machine',
   compareB: 'mbp-m4-pro',
   importedSnapshots: [],
+  consent: null,
+  specOverride: null,
+  ghStars: null,
 };
 
 let cleanupFn = null;
@@ -183,7 +186,7 @@ function pushTelemetry(t) {
   updateChrome();
 }
 
-async function probeBrowserHardware() {
+async function probeBrowserHardware({ includeBattery = false, includeQuota = true } = {}) {
   const ua = navigator.userAgent || '';
   const uaData = navigator.userAgentData;
   const platRaw = (uaData?.platform || navigator.platform || ua).toLowerCase();
@@ -192,14 +195,17 @@ async function probeBrowserHardware() {
   let arch = /arm64|aarch64/i.test(ua) ? 'ARM64' : 'x64';
   try {
     if (uaData?.getHighEntropyValues) {
-      const hi = await uaData.getHighEntropyValues(['architecture', 'platformVersion']);
-      if (hi.architecture) arch = hi.architecture.toUpperCase();
+      const hi = await uaData.getHighEntropyValues(['architecture', 'bitness', 'platformVersion']);
+      if (hi.architecture) arch = `${hi.architecture.toUpperCase()}${hi.bitness ? ` (${hi.bitness}-bit)` : ''}`;
       if (hi.platformVersion) osName = `${platform === 'macos' ? 'macOS' : (platform === 'windows' ? 'Windows' : 'Linux')} ${hi.platformVersion.split('.')[0]} (Web Live)`;
     }
   } catch {}
 
   const cpuCores = navigator.hardwareConcurrency || 4;
-  const ramGB = navigator.deviceMemory || 8;
+  const rawMem = navigator.deviceMemory;
+  const ramGB = rawMem || 8;
+  const ramCapped = Boolean(rawMem && rawMem >= 8);
+  const screenInfo = `${window.screen?.width || 0}×${window.screen?.height || 0} @${(window.devicePixelRatio || 1).toFixed(1)}x`;
   let gpuName = 'Browser WebGL GPU';
   try {
     const gl = document.createElement('canvas').getContext('webgl2') || document.createElement('canvas').getContext('webgl');
@@ -210,28 +216,32 @@ async function probeBrowserHardware() {
     }
   } catch {}
 
-  let battery = { present: false, percent: 0, charging: false, lineStatus: 'Unknown' };
-  try {
-    if (navigator.getBattery) {
-      const b = await navigator.getBattery();
-      battery = {
-        present: true,
-        percent: Math.round((b.level || 0) * 100),
-        charging: Boolean(b.charging),
-        lineStatus: b.charging ? 'Online' : 'Battery',
-      };
-    }
-  } catch {}
+  let battery = { present: false, percent: 0, charging: false, lineStatus: 'Permission not granted' };
+  if (includeBattery) {
+    try {
+      if (navigator.getBattery) {
+        const b = await navigator.getBattery();
+        battery = {
+          present: true,
+          percent: Math.round((b.level || 0) * 100),
+          charging: Boolean(b.charging),
+          lineStatus: b.charging ? 'Online' : 'Battery',
+        };
+      }
+    } catch {}
+  }
 
   let quotaBytes = 0;
   let usageBytes = 0;
-  try {
-    if (navigator.storage?.estimate) {
-      const est = await navigator.storage.estimate();
-      quotaBytes = est.quota || 0;
-      usageBytes = est.usage || 0;
-    }
-  } catch {}
+  if (includeQuota) {
+    try {
+      if (navigator.storage?.estimate) {
+        const est = await navigator.storage.estimate();
+        quotaBytes = est.quota || 0;
+        usageBytes = est.usage || 0;
+      }
+    } catch {}
+  }
 
   const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
   const linkMbps = conn?.downlink ? Math.round(conn.downlink * 10) / 10 : 0;
@@ -239,7 +249,7 @@ async function probeBrowserHardware() {
   const rttMs = conn?.rtt || 0;
 
   return {
-    platform, osName, arch, cpuCores, ramGB, gpuName, battery,
+    platform, osName, arch, cpuCores, ramGB, ramCapped, screenInfo, gpuName, battery,
     quotaBytes, usageBytes, linkMbps, ifaceLabel, rttMs,
   };
 }
@@ -398,9 +408,52 @@ async function scanRealWebStorage() {
   return out;
 }
 
-async function initWebLiveMode() {
+function loadStoredJson(key) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : null;
+  } catch { return null; }
+}
+
+function updateStarBadges(count) {
+  if (typeof count !== 'number' || !Number.isFinite(count) || count < 0) return;
+  const txt = count >= 1000 ? `${(count / 1000).toFixed(1)}k` : String(count);
+  ['top-star-count', 'side-star-count', 'bar-star-count'].forEach((id) => {
+    const node = document.getElementById(id);
+    if (!node) return;
+    node.textContent = txt;
+    node.hidden = false;
+  });
+}
+
+async function loadGitHubStars() {
+  const cached = loadStoredJson('syslens-gh-stars');
+  if (cached && typeof cached.count === 'number' && Date.now() - (cached.ts || 0) < 15 * 60 * 1000) {
+    state.ghStars = cached.count;
+    updateStarBadges(cached.count);
+    return;
+  }
+  try {
+    const res = await fetch('https://api.github.com/repos/LIKECHIp/syslens', { cache: 'no-store' });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (typeof data.stargazers_count === 'number') {
+      state.ghStars = data.stargazers_count;
+      updateStarBadges(data.stargazers_count);
+      localStorage.setItem('syslens-gh-stars', JSON.stringify({ count: data.stargazers_count, ts: Date.now() }));
+    }
+  } catch {}
+}
+
+async function initWebLiveMode(overrideConsent = null) {
   state.live = false;
-  const hw = await probeBrowserHardware();
+  const consent = overrideConsent || loadStoredJson('syslens-consent-v1');
+  state.consent = consent;
+  state.specOverride = loadStoredJson('syslens-spec-override');
+  const hw = await probeBrowserHardware({
+    includeBattery: Boolean(consent?.battery),
+    includeQuota: consent ? Boolean(consent.storage) : true,
+  });
   state.info = {
     platform: hw.platform,
     osName: hw.osName,
@@ -408,6 +461,8 @@ async function initWebLiveMode() {
     hostname: location.hostname || 'THIS-DEVICE',
     cpuName: `${hw.cpuCores}-Core Processor (${hw.arch})`,
     cpuCores: hw.cpuCores,
+    ramCapped: hw.ramCapped,
+    screenInfo: hw.screenInfo,
     isAdmin: false,
     powerPlan: hw.battery.present ? (hw.battery.charging ? 'Charging / AC' : 'Battery Power') : 'Browser Runtime',
     battery: hw.battery,
@@ -423,7 +478,7 @@ async function initWebLiveMode() {
   }
   state.processes = await collectRealWebResources();
   state.totalMemBytes = state.telemetry?.memory?.totalBytes || 1;
-  state.junk = await scanRealWebStorage();
+  state.junk = consent && !consent.storage ? [] : await scanRealWebStorage();
   state.installedApps = [];
   state.startupApps = [];
   state.scan = null;
@@ -432,7 +487,7 @@ async function initWebLiveMode() {
     const twCat = await apiGet('./data/tweaks-catalog.json');
     state.tweaks = asArr(twCat);
   } catch { state.tweaks = []; }
-  addLog('INIT', `Web Live active: ${hw.cpuCores} cores, ~${hw.ramGB} GB RAM, ${hw.gpuName}.`);
+  addLog('INIT', `Web Live active: ${hw.cpuCores} cores, ~${hw.ramGB} GB RAM${hw.ramCapped ? ' (browser cap)' : ''}, ${hw.gpuName}, ${hw.screenInfo}.`);
   if (pollTimer) clearInterval(pollTimer);
   pollTimer = setInterval(async () => {
     if (state.paused || document.hidden || state.live) return;
@@ -620,6 +675,125 @@ const ctx = {
     document.getElementById('dir-fallback-input').click();
   },
 
+  openPermissionsModal({ firstRun = false } = {}) {
+    const saved = state.consent || { battery: true, storage: true, folder: false };
+    const cbBattery = el('input', { type: 'checkbox', class: 'perm-check', checked: saved.battery !== false });
+    const cbStorage = el('input', { type: 'checkbox', class: 'perm-check', checked: saved.storage !== false });
+    const cbFolder = el('input', { type: 'checkbox', class: 'perm-check', checked: false });
+    const dlg = document.getElementById('detail-dialog');
+
+    const body = el('div', { class: 'stack' }, [
+      el('p', {
+        class: 'text-sm',
+        style: { margin: '0', color: 'var(--text-secondary)', lineHeight: '1.5' },
+        text: firstRun
+          ? 'Before scanning your device, review the exact browser permissions SysLens uses. Everything runs locally inside your browser — no PC data is uploaded to any server.'
+          : 'Review or update which local browser APIs SysLens can read for live telemetry and storage inspection.',
+      }),
+      el('div', { class: 'perm-list' }, [
+        el('div', { class: 'perm-row' }, [
+          el('div', { class: 'perm-meta' }, [
+            el('div', { class: 'perm-title', text: 'Core Hardware & Display Specs (Read-only)' }),
+            el('div', { class: 'perm-desc', text: 'Reads CPU logical threads, approx RAM, WebGL GPU name, OS/architecture, screen size, and network type locally in your browser.' }),
+          ]),
+          el('span', { class: 'badge badge-safe', text: 'Always local' }),
+        ]),
+        el('label', { class: 'perm-row', style: { cursor: 'pointer' } }, [
+          el('div', { class: 'perm-meta' }, [
+            el('div', { class: 'perm-title', text: 'Battery & Browser Storage Quota' }),
+            el('div', { class: 'perm-desc', text: 'Reads battery level/charging state (where supported) and site storage usage (Cache API, localStorage, sessionStorage, IndexedDB). Nothing is cleared without your click.' }),
+          ]),
+          cbBattery,
+        ]),
+        el('label', { class: 'perm-row', style: { cursor: 'pointer' } }, [
+          el('div', { class: 'perm-meta' }, [
+            el('div', { class: 'perm-title', text: 'Real Storage Cleanup Inspection' }),
+            el('div', { class: 'perm-desc', text: 'Enumerates browser cache buckets and storage keys so you can inspect and clean them inside Cleanup & Health.' }),
+          ]),
+          cbStorage,
+        ]),
+        el('label', { class: 'perm-row', style: { cursor: 'pointer' } }, [
+          el('div', { class: 'perm-meta' }, [
+            el('div', { class: 'perm-title', text: 'Pick a Local Folder / Drive Now (Optional)' }),
+            el('div', { class: 'perm-desc', text: 'Opens your browser native folder picker (File System Access API) to map real files inside Storage Map. Delete works only after explicit confirmation.' }),
+          ]),
+          cbFolder,
+        ]),
+      ]),
+      el('div', { class: 'perm-note' }, [
+        el('strong', { style: { color: 'var(--text-primary)' }, text: 'Security boundary: ' }),
+        'Browsers never allow websites to silently edit the Windows Registry, kill other OS processes, uninstall desktop apps, or scan C:\\ directly. For full OS-level control, download the open-source local runner (Start-Windows.bat / Start-macOS.command).',
+      ]),
+    ]);
+
+    const saveAndApply = async (consentObj, openPicker) => {
+      state.consent = { ...consentObj, ts: Date.now() };
+      localStorage.setItem('syslens-consent-v1', JSON.stringify(state.consent));
+      dlg.close();
+      if (!state.live) {
+        await initWebLiveMode(state.consent);
+        render();
+      }
+      toast('Permissions saved — live browser telemetry updated.', 'ok');
+      if (openPicker) await ctx.openFolderPicker();
+    };
+
+    showDetailModal(
+      firstRun ? 'Permissions & Privacy Check' : 'Browser Permissions & Privacy',
+      [body],
+      [
+        el('a', { class: 'btn btn-sm btn-ghost', href: CREATOR_CONFIG.zipUrl, target: '_blank', rel: 'noopener noreferrer' }, ['Local Runner ZIP']),
+        el('button', { class: 'btn btn-sm btn-ghost', onClick: () => saveAndApply({ battery: false, storage: false }, false) }, ['Basic Read-Only']),
+        el('button', { class: 'btn btn-sm btn-primary', onClick: () => saveAndApply({ battery: cbBattery.checked, storage: cbStorage.checked }, cbFolder.checked) }, ['Allow & Scan My PC']),
+      ]
+    );
+  },
+
+  openSpecOverrideModal() {
+    const ov = state.specOverride || {};
+    const ramInp = el('input', { class: 'input', type: 'number', min: '2', max: '512', step: '1', placeholder: `Detected: ${Math.round((state.telemetry?.memory?.totalBytes || 0) / (1024 ** 3)) || 8}`, value: ov.ramGB || '', style: { width: '100%' } });
+    const vramInp = el('input', { class: 'input', type: 'number', min: '0', max: '192', step: '0.5', placeholder: `Detected: ${((state.info?.gpus?.[0]?.dedicatedMB || 0) / 1024).toFixed(1)}`, value: ov.vramGB ?? '', style: { width: '100%' } });
+    const diskInp = el('input', { class: 'input', type: 'number', min: '0', max: '16000', step: '10', placeholder: 'e.g. 250', value: ov.diskFreeGB ?? '', style: { width: '100%' } });
+    const archSel = el('select', { class: 'select', style: { width: '100%' } }, [
+      el('option', { value: '', selected: !ov.arch }, [`Auto-detected (${state.info?.arch || 'x64'})`]),
+      el('option', { value: 'x64', selected: ov.arch === 'x64' }, ['x64 (Intel / AMD 64-bit)']),
+      el('option', { value: 'ARM64', selected: ov.arch === 'ARM64' }, ['ARM64 (Snapdragon / Apple Silicon)']),
+    ]);
+    const dlg = document.getElementById('detail-dialog');
+
+    showDetailModal(
+      'Edit Exact PC Specs',
+      [
+        el('div', { class: 'stack' }, [
+          el('p', { class: 'text-sm muted', style: { margin: '0' }, text: 'Browsers cap RAM detection at 8 GB and hide discrete VRAM. Enter your exact specs here (stored only in this browser) for accurate Game, Local AI, and Upgrade recommendations.' }),
+          el('label', { class: 'stack', style: { gap: '4px' } }, [el('span', { class: 'text-sm muted', text: 'System RAM (GB)' }), ramInp]),
+          el('label', { class: 'stack', style: { gap: '4px' } }, [el('span', { class: 'text-sm muted', text: 'Dedicated GPU VRAM (GB — 0 for integrated)' }), vramInp]),
+          el('label', { class: 'stack', style: { gap: '4px' } }, [el('span', { class: 'text-sm muted', text: 'Free Disk Space (GB)' }), diskInp]),
+          el('label', { class: 'stack', style: { gap: '4px' } }, [el('span', { class: 'text-sm muted', text: 'CPU Architecture' }), archSel]),
+        ]),
+      ],
+      [
+        el('button', { class: 'btn btn-sm btn-ghost', onClick: () => { state.specOverride = null; localStorage.removeItem('syslens-spec-override'); dlg.close(); toast('Reset to auto-detected browser specs.', 'info'); render(); } }, ['Reset']),
+        el('button', {
+          class: 'btn btn-sm btn-primary',
+          onClick: () => {
+            const next = {
+              ramGB: ramInp.value ? Number(ramInp.value) : '',
+              vramGB: vramInp.value !== '' ? Number(vramInp.value) : '',
+              diskFreeGB: diskInp.value !== '' ? Number(diskInp.value) : '',
+              arch: archSel.value || '',
+            };
+            state.specOverride = next;
+            localStorage.setItem('syslens-spec-override', JSON.stringify(next));
+            dlg.close();
+            toast('Custom PC specs saved locally for Compatibility.', 'ok');
+            render();
+          },
+        }, ['Save Specs']),
+      ]
+    );
+  },
+
   openSupportModal(initialTab = 'support') {
     let tab = initialTab;
     const renderBody = () => {
@@ -640,8 +814,8 @@ const ctx = {
         wrap.appendChild(el('p', { class: 'text-sm muted', style: { margin: '4px 0' }, text: `SysLens is built by ${CREATOR_CONFIG.creatorName} and is free & open-source. Creators and users can fork or download the source files to customize and run their own version.` }));
         wrap.appendChild(el('div', { class: 'stack' }, [
           el('div', { class: 'spread', style: { padding: '10px 12px', borderRadius: '8px', background: 'var(--bg-input)', border: '1px solid var(--border-subtle)' } }, [
-            el('div', {}, [el('strong', { text: 'Star on GitHub' }), el('div', { class: 'text-sm muted', text: `Support ${CREATOR_CONFIG.creatorName}'s open-source project.` })]),
-            el('a', { class: 'btn btn-sm btn-primary', href: CREATOR_CONFIG.repoUrl, target: '_blank', rel: 'noopener noreferrer' }, ['Open Repo']),
+            el('div', {}, [el('strong', { text: state.ghStars !== null ? `Star on GitHub (${state.ghStars})` : 'Star on GitHub' }), el('div', { class: 'text-sm muted', text: `Support ${CREATOR_CONFIG.creatorName}'s open-source project.` })]),
+            el('a', { class: 'btn btn-sm btn-primary', href: CREATOR_CONFIG.repoUrl, target: '_blank', rel: 'noopener noreferrer' }, ['Star Repo']),
           ]),
           el('div', { class: 'spread', style: { padding: '10px 12px', borderRadius: '8px', background: 'var(--bg-input)', border: '1px solid var(--border-subtle)' } }, [
             el('div', {}, [el('strong', { text: 'Share Live Website' }), el('div', { class: 'text-sm muted mono', text: CREATOR_CONFIG.webUrl || CREATOR_CONFIG.pagesUrl })]),
@@ -669,8 +843,8 @@ const ctx = {
 
         const buildIssueUrl = () => {
           const title = `[${catSel.value}] ${titleInp.value.trim() || 'Feedback'}`;
-          const osMeta = state.info ? `${state.info.osName || ''} (${state.info.arch || ''})` : 'Web Demo';
-          const body = `### Category\n${catSel.value}\n\n### Details\n${detailInp.value.trim() || '(describe here)'}\n\n### Environment\n${osMeta} | Mode: ${state.live ? 'Live Local' : 'Web Demo'}`;
+          const osMeta = state.info ? `${state.info.osName || ''} (${state.info.arch || ''})` : 'Web Live';
+          const body = `### Category\n${catSel.value}\n\n### Details\n${detailInp.value.trim() || '(describe here)'}\n\n### Environment\n${osMeta} | Mode: ${state.live ? 'Live Local' : 'Web Live'}`;
           return `${CREATOR_CONFIG.issuesUrl}?title=${encodeURIComponent(title)}&body=${encodeURIComponent(body)}`;
         };
 
@@ -1239,6 +1413,9 @@ function openCommandPalette() {
     { label: 'Toggle Sound Effects', cat: 'System', run: () => { state.sfxEnabled = !state.sfxEnabled; document.getElementById('btn-sfx')?.setAttribute('aria-pressed', String(state.sfxEnabled)); toast(state.sfxEnabled ? 'Sound effects enabled' : 'Sound effects muted', 'info'); } },
     { label: 'Export OS Snapshot (.json)', cat: 'Action', run: () => ctx.exportSnapshot() },
     { label: 'Import Comparison Snapshot (.json)', cat: 'Action', run: () => ctx.importSnapshot() },
+    { label: 'Permissions & Privacy Check', cat: 'Project', run: () => ctx.openPermissionsModal({ firstRun: false }) },
+    { label: 'Edit Exact PC Specs (RAM / VRAM)', cat: 'Intel', run: () => ctx.openSpecOverrideModal() },
+    { label: 'Star SysLens on GitHub', cat: 'Project', run: () => window.open(CREATOR_CONFIG.repoUrl, '_blank', 'noopener,noreferrer') },
     { label: 'Support Creator', cat: 'Project', run: () => ctx.openSupportModal('support') },
     { label: 'Send Suggestion or Feedback', cat: 'Project', run: () => ctx.openSupportModal('suggest') },
     { label: 'Power Off Local Server', cat: 'System', run: () => triggerShutdown() },
@@ -1303,7 +1480,7 @@ async function triggerShutdown() {
     bodyNodes: [
       state.live
         ? 'This cleanly stops the local telemetry server process (server.ps1 / server_macos.py) and releases its port immediately.'
-        : 'You are in Offline Demo Mode (no server running). This will show the stopped screen.',
+        : 'You are in Web Live Mode (no local server running). This will show the stopped screen.',
     ],
     okText: 'Power Off App',
   });
@@ -1359,7 +1536,17 @@ function bindChrome() {
   });
   document.getElementById('btn-shutdown')?.addEventListener('click', triggerShutdown);
   document.getElementById('btn-support')?.addEventListener('click', () => ctx.openSupportModal('support'));
+  document.getElementById('btn-permissions')?.addEventListener('click', () => ctx.openPermissionsModal({ firstRun: false }));
   document.getElementById('btn-suggest')?.addEventListener('click', () => ctx.openSupportModal('suggest'));
+  document.getElementById('star-bar-support')?.addEventListener('click', () => ctx.openSupportModal('support'));
+  const starBar = document.getElementById('star-bar');
+  if (starBar && !localStorage.getItem('syslens-starbar-dismissed')) {
+    starBar.hidden = false;
+  }
+  document.getElementById('star-bar-dismiss')?.addEventListener('click', () => {
+    if (starBar) starBar.hidden = true;
+    localStorage.setItem('syslens-starbar-dismissed', '1');
+  });
   document.getElementById('btn-export-snap')?.addEventListener('click', () => ctx.exportSnapshot());
   document.getElementById('detail-close')?.addEventListener('click', () => document.getElementById('detail-dialog')?.close());
   document.getElementById('btn-retry-connect')?.addEventListener('click', async () => {
@@ -1416,6 +1603,7 @@ function bindChrome() {
 
 async function init() {
   bindChrome();
+  loadGitHubStars();
   // Relative path works both on localhost AND GitHub Pages subpath (/syslens/)
   apiGet('./data/winutil-apps.json').then((d) => { state.winutilApps = asArr(d); }).catch(() => {});
   apiGet('./data/dns-profiles.json').then((d) => { state.dnsProfiles = asArr(d); }).catch(() => {});
@@ -1451,6 +1639,9 @@ async function init() {
     await initWebLiveMode();
   }
   render();
+  if (!state.live && !state.consent) {
+    ctx.openPermissionsModal({ firstRun: true });
+  }
 }
 
 init();
