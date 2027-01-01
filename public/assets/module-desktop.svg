@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 420" width="1200" height="420">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0b0c0f"/>
+      <stop offset="60%" stop-color="#111216"/>
+      <stop offset="100%" stop-color="#1a1c22"/>
+    </linearGradient>
+    <linearGradient id="screen" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1e2028"/>
+      <stop offset="55%" stop-color="#0e1014"/>
+      <stop offset="100%" stop-color="#16181f"/>
+    </linearGradient>
+    <linearGradient id="metal" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#27272e"/>
+      <stop offset="50%" stop-color="#71717a" stop-opacity="0.5"/>
+      <stop offset="100%" stop-color="#18181b"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="77%" cy="46%" r="40%">
+      <stop offset="0%" stop-color="#f4f4f6" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#0b0c0f" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1200" height="420" fill="url(#bg)"/>
+  <rect width="1200" height="420" fill="url(#glow)"/>
+  <g transform="translate(710, 68)">
+    <!-- Minimal architectural laptop lid / display -->
+    <rect x="44" y="18" width="356" height="224" rx="12" fill="#0d0e12" stroke="#f4f4f6" stroke-opacity="0.34" stroke-width="1.3"/>
+    <rect x="58" y="32" width="328" height="196" rx="6" fill="url(#screen)" stroke="#ffffff" stroke-opacity="0.1" stroke-width="0.8"/>
+    <!-- Abstract minimal bento grid reflection inside display -->
+    <g fill="#f4f4f6" fill-opacity="0.06" stroke="#f4f4f6" stroke-opacity="0.16" stroke-width="0.7">
+      <rect x="74" y="48" width="160" height="86" rx="5"/>
+      <rect x="244" y="48" width="126" height="86" rx="5"/>
+      <rect x="74" y="144" width="68" height="68" rx="5"/>
+      <rect x="150" y="144" width="68" height="68" rx="5"/>
+      <rect x="226" y="144" width="68" height="68" rx="5"/>
+      <rect x="302" y="144" width="68" height="68" rx="5"/>
+    </g>
+    <!-- Crisp ring gauge motif on display -->
+    <circle cx="307" cy="91" r="24" fill="none" stroke="#f4f4f6" stroke-opacity="0.22" stroke-width="2"/>
+    <path d="M307 67 A24 24 0 1 1 285 101" fill="none" stroke="#f4f4f6" stroke-opacity="0.68" stroke-width="2"/>
+    <!-- Aluminum base deck -->
+    <polygon points="44,242 400,242 442,286 2,286" fill="#14151a" stroke="#f4f4f6" stroke-opacity="0.28" stroke-width="1"/>
+    <rect x="2" y="286" width="440" height="9" rx="3" fill="url(#metal)" stroke="#ffffff" stroke-opacity="0.16" stroke-width="0.8"/>
+    <line x1="176" y1="264" x2="268" y2="264" stroke="#f4f4f6" stroke-opacity="0.24" stroke-width="1"/>
+    <!-- Horizon reflection -->
+    <line x1="-20" y1="304" x2="464" y2="304" stroke="#ffffff" stroke-opacity="0.08" stroke-width="1"/>
+  </g>
+</svg>
