@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src 'self' https://api.github.com https://cloudflare-dns.com https://dns.google https://dns.quad9.net https://dns.adguard-dns.com; img-src 'self' data: https:; object-src 'none'; base-uri 'self';" />
   <meta name="syslens-token" content="__SYSLENS_TOKEN__" />
   <meta name="description" content="SysLens by Opal — Minimal monochrome system monitor, interactive disk treemap visualizer, Task Manager, Windows vs macOS comparator, optimizer, force uninstaller, PC compatibility checker, and AI API directory." />
   <meta name="author" content="Opal" />
@@ -83,6 +84,11 @@
       </div>
 
       <div class="topbar-actions">
+        <a class="star-btn" id="btn-star-top" href="https://github.com/LIKECHIp/syslens" target="_blank" rel="noopener noreferrer" title="Star SysLens on GitHub" aria-label="Star SysLens on GitHub">
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+          <span class="star-btn-lbl">Star</span>
+          <span class="star-count num" id="top-star-count" hidden>0</span>
+        </a>
         <button type="button" class="cmd-trigger" id="btn-cmd" title="Command Palette (Ctrl+K)" aria-label="Open command palette">
           <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
           <kbd>Ctrl K</kbd>
@@ -184,9 +190,18 @@
           <div class="host-mini-sub" id="mini-os">Detecting hardware…</div>
           <div class="host-mini-meta" id="mini-meta">—</div>
         </div>
+        <a class="btn btn-ghost btn-sm full-w" id="btn-star-side" href="https://github.com/LIKECHIp/syslens" target="_blank" rel="noopener noreferrer" title="Star SysLens on GitHub">
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+          <span>Star on GitHub</span>
+          <span class="star-count num" id="side-star-count" hidden>0</span>
+        </a>
         <button type="button" class="btn btn-ghost btn-sm full-w" id="btn-support" title="Support the creator of SysLens">
           <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20.5 4.5 13a4.6 4.6 0 0 1 6.5-6.5L12 7.5l1-1a4.6 4.6 0 0 1 6.5 6.5z"/></svg>
           <span>Support Creator</span>
+        </button>
+        <button type="button" class="btn btn-ghost btn-sm full-w" id="btn-permissions" title="Manage browser scan permissions and privacy">
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          <span>Permissions</span>
         </button>
         <button type="button" class="btn btn-ghost btn-sm full-w" id="btn-suggest" title="Send a feature idea or bug report">
           <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
@@ -210,6 +225,23 @@
 
     <!-- Main Dynamic Workspace -->
     <main class="main" id="main-content" tabindex="-1">
+      <div class="star-bar" id="star-bar" role="region" aria-label="Open source and creator support" hidden>
+        <div class="star-bar-left">
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+          <span class="star-bar-text">SysLens is free &amp; open-source by Opal. Star the repo on GitHub or support development.</span>
+        </div>
+        <div class="star-bar-actions">
+          <a class="btn btn-sm btn-primary" href="https://github.com/LIKECHIp/syslens" target="_blank" rel="noopener noreferrer">
+            <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+            <span>Star on GitHub</span>
+            <span class="star-count-inline num" id="bar-star-count" hidden>0</span>
+          </a>
+          <button type="button" class="btn btn-sm btn-ghost" id="star-bar-support">Support</button>
+          <button type="button" class="icon-btn star-bar-close" id="star-bar-dismiss" aria-label="Dismiss banner" title="Dismiss">
+            <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+      </div>
       <div id="view-root" class="view-root"></div>
     </main>
   </div>
@@ -275,7 +307,7 @@
       <h2>SysLens Server Stopped</h2>
       <p>The local telemetry process has shut down cleanly and released its port. You may close this browser tab safely.</p>
       <p class="shutdown-hint">To start again, run <code>Start-Windows.bat</code> or <code>Start-macOS.command</code>.</p>
-      <button type="button" class="btn btn-primary" id="btn-retry-connect">Switch to Offline Demo Mode</button>
+      <button type="button" class="btn btn-primary" id="btn-retry-connect">Switch to Web Live Mode</button>
     </div>
   </div>
 
