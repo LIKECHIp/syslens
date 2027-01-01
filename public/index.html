@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src 'self' https://api.github.com https://cloudflare-dns.com https://dns.google https://dns.quad9.net https://dns.adguard-dns.com; img-src 'self' data: https:; object-src 'none'; base-uri 'self';" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src 'self' https://api.github.com https://generativelanguage.googleapis.com https://api.groq.com https://openrouter.ai https://cloudflare-dns.com https://dns.google https://dns.quad9.net https://dns.adguard-dns.com; img-src 'self' data: https:; object-src 'none'; base-uri 'self';" />
   <meta name="syslens-token" content="__SYSLENS_TOKEN__" />
   <meta name="description" content="SysLens by Opal — Minimal monochrome system monitor, interactive disk treemap visualizer, Task Manager, Windows vs macOS comparator, optimizer, force uninstaller, PC compatibility checker, and AI API directory." />
   <meta name="author" content="Opal" />
@@ -137,6 +137,10 @@
 
         <div class="nav-group">
           <div class="nav-group-label">Intelligence</div>
+          <button type="button" class="nav-item" data-route="jarvis">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></svg>
+            <span>J.A.R.V.I.S. AI</span>
+          </button>
           <button type="button" class="nav-item" data-route="compatibility">
             <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
             <span>Compatibility</span>
@@ -326,6 +330,12 @@
       <button type="button" class="btn btn-primary" id="btn-retry-connect">Switch to Web Live Mode</button>
     </div>
   </div>
+
+  <!-- Floating J.A.R.V.I.S. AI Trigger -->
+  <button type="button" class="jarvis-fab" id="btn-jarvis-fab" title="Open J.A.R.V.I.S. AI (Ctrl+J)" aria-label="Open J.A.R.V.I.S. AI">
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></svg>
+    <span>J.A.R.V.I.S.</span>
+  </button>
 
   <!-- Toast Stack -->
   <div id="toast-region" class="toast-region" aria-live="polite" aria-atomic="true"></div>
