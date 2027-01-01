@@ -285,15 +285,21 @@ export const SOFTWARE_COMPAT_CATALOG = [
 export function evaluateHardwareSpecs(state) {
   const info = state.info || {};
   const t = state.telemetry;
-  const ramGB = (t?.memory?.totalBytes || 8 * 1024 ** 3) / 1024 ** 3;
-  const freeRamGB = (t?.memory?.availBytes || 2 * 1024 ** 3) / 1024 ** 3;
-  const dedVramGB = (info.gpus?.[0]?.dedicatedMB || 0) / 1024;
+  const ov = state.specOverride || {};
+  const detectedRamGB = (t?.memory?.totalBytes || 8 * 1024 ** 3) / 1024 ** 3;
+  const ramGB = Number(ov.ramGB) > 0 ? Number(ov.ramGB) : detectedRamGB;
+  const freeRamGB = Number(ov.ramGB) > 0 ? Math.max(1, ramGB * 0.6) : (t?.memory?.availBytes || 2 * 1024 ** 3) / 1024 ** 3;
+  const detectedVramGB = (info.gpus?.[0]?.dedicatedMB || 0) / 1024;
+  const dedVramGB = Number.isFinite(Number(ov.vramGB)) && ov.vramGB !== '' && ov.vramGB !== undefined ? Math.max(0, Number(ov.vramGB)) : detectedVramGB;
   const sharedPoolGB = (t?.gpu?.sharedAvailBytes || (ramGB * 0.5 * 1024 ** 3)) / 1024 ** 3;
   const effectiveVramGB = info.platform === 'macos' ? ramGB * 0.72 : Math.max(dedVramGB, Math.min(ramGB * 0.45, 2.5));
-  const bestDiskFreeGB = Math.max(0, ...(t?.drives || []).map((d) => (d.freeBytes || 0) / 1024 ** 3));
-  const isArm = /arm/i.test(info.arch || '');
-  const cores = info.cpuCores || 4;
-  return { ramGB, freeRamGB, dedVramGB, sharedPoolGB, effectiveVramGB, bestDiskFreeGB, isArm, cores, platform: info.platform || 'windows' };
+  const detectedFreeDisk = Math.max(0, ...(t?.drives || []).map((d) => (d.freeBytes || 0) / 1024 ** 3));
+  const bestDiskFreeGB = Number.isFinite(Number(ov.diskFreeGB)) && ov.diskFreeGB !== '' && ov.diskFreeGB !== undefined ? Math.max(0, Number(ov.diskFreeGB)) : detectedFreeDisk;
+  const archStr = ov.arch || info.arch || '';
+  const isArm = /arm/i.test(archStr);
+  const cores = Number(ov.cores) > 0 ? Number(ov.cores) : (info.cpuCores || 4);
+  const hasOverride = Boolean(ov.ramGB || (ov.vramGB !== '' && ov.vramGB !== undefined) || (ov.diskFreeGB !== '' && ov.diskFreeGB !== undefined) || ov.arch || ov.cores);
+  return { ramGB, freeRamGB, dedVramGB, sharedPoolGB, effectiveVramGB, bestDiskFreeGB, isArm, cores, platform: info.platform || 'windows', hasOverride, arch: archStr || 'x64' };
 }
 
 export function buildUpgradeRecommendations(state) {
