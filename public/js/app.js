@@ -15,7 +15,8 @@ import {
 } from './views.js';
 import { renderAiRadar, renderCompatibility } from './views-intel.js';
 import { renderDebloatUpdates, renderPlans, renderPowerTuning, renderSecurityCenter } from './modules-pro.js';
-import { renderJarvis } from './jarvis.js';
+import { renderSysLensAI } from './jarvis.js';
+import { getCurrentUser, isOwnerBuild, openAuthModal } from './auth.js';
 import { playHudSfx } from './hud-widgets.js';
 
 const TOKEN = document.querySelector('meta[name="syslens-token"]')?.content || '';
@@ -79,9 +80,11 @@ const state = {
   securityAudit: null,
   updatesList: [],
   selectedBloat: null,
-  jarvisMessages: null,
-  jarvisShowSettings: false,
-  jarvisPendingPrompt: null,
+  aiMessages: null,
+  aiShowSettings: false,
+  aiPendingPrompt: null,
+  user: getCurrentUser(),
+  prefs: { surface: 'obsidian', density: 'default', motion: 'full', pollMs: 2500 },
 };
 
 let cleanupFn = null;
@@ -554,7 +557,11 @@ const ctx = {
   },
   render,
   toast,
+  showDetailModal,
   applyTheme: (theme) => applyTheme(theme),
+  openAuthModal: (m) => openAuthModal(ctx, m),
+  openCustomizeModal: () => openCustomizeModal(),
+  updateAccountUi: () => updateAccountUi(),
   registerCleanup(fn) { cleanupFn = fn; },
   buildCurrentSnapshot,
 
@@ -1440,7 +1447,7 @@ function render() {
     case 'treemap': return renderTreemap(root, ctx);
     case 'processes': return renderProcesses(root, ctx);
     case 'hardware': return renderHardware(root, ctx);
-    case 'jarvis': cleanupFn = renderJarvis(root, ctx); return;
+    case 'syslens-ai': cleanupFn = renderSysLensAI(root, ctx); return;
     case 'compatibility': return renderCompatibility(root, ctx);
     case 'ai-radar': return renderAiRadar(root, ctx);
     case 'compare': return renderCompare(root, ctx);
@@ -1480,7 +1487,9 @@ function openCommandPalette() {
     { label: 'Storage Map', cat: 'View', run: () => ctx.navigate('treemap') },
     { label: 'Task Manager', cat: 'View', run: () => ctx.navigate('processes') },
     { label: 'Hardware & Memory', cat: 'View', run: () => ctx.navigate('hardware') },
-    { label: 'J.A.R.V.I.S. AI Assistant (Ctrl+J)', cat: 'Intel', run: () => ctx.navigate('jarvis') },
+    { label: 'SysLens AI Assistant (Ctrl+J)', cat: 'Intel', run: () => ctx.navigate('syslens-ai') },
+    { label: 'Customize & Quick Optimize', cat: 'System', run: () => openCustomizeModal() },
+    { label: 'Account — Sign In / Sign Up', cat: 'Project', run: () => openAuthModal(ctx) },
     { label: 'System Compatibility', cat: 'Intel', run: () => ctx.navigate('compatibility') },
     { label: 'AI API Directory', cat: 'Intel', run: () => ctx.navigate('ai-radar') },
     { label: 'Windows vs macOS Comparison', cat: 'View', run: () => ctx.navigate('compare') },
@@ -1587,7 +1596,93 @@ async function triggerShutdown() {
   document.getElementById('shutdown-screen').hidden = false;
 }
 
+function updateAccountUi() {
+  const lbl = document.getElementById('btn-auth-label');
+  if (lbl) {
+    if (isOwnerBuild()) lbl.textContent = 'Opal · Owner';
+    else if (state.user) lbl.textContent = state.user.name?.split(' ')[0] || 'Account';
+    else lbl.textContent = 'Sign In';
+  }
+  const starBar = document.getElementById('star-bar');
+  if (starBar && isOwnerBuild()) starBar.hidden = true;
+}
+
+function applyPrefs(prefs) {
+  state.prefs = { ...state.prefs, ...prefs };
+  try { localStorage.setItem('syslens-prefs-v1', JSON.stringify(state.prefs)); } catch {}
+  document.documentElement.dataset.surface = state.prefs.surface === 'obsidian' ? '' : state.prefs.surface;
+  document.documentElement.dataset.density = state.prefs.density === 'default' ? '' : state.prefs.density;
+}
+
+function openCustomizeModal() {
+  const dlg = document.getElementById('detail-dialog');
+  const surfSel = el('select', { class: 'select', style: { width: '100%' } }, [
+    ['obsidian', 'Obsidian (Default Dark)'],
+    ['carbon', 'Carbon (Pure OLED Black)'],
+    ['contrast', 'High Contrast Hairlines'],
+  ].map(([v, l]) => el('option', { value: v, selected: state.prefs.surface === v }, [l])));
+  const denSel = el('select', { class: 'select', style: { width: '100%' } }, [
+    ['compact', 'Compact Density'],
+    ['default', 'Default Density'],
+    ['comfortable', 'Comfortable Density'],
+  ].map(([v, l]) => el('option', { value: v, selected: state.prefs.density === v }, [l])));
+  const pollSel = el('select', { class: 'select', style: { width: '100%' } }, [
+    ['1000', '1.0s Fast'],
+    ['2500', '2.5s Balanced'],
+    ['5000', '5.0s Low Power'],
+    ['0', 'Manual Only'],
+  ].map(([v, l]) => el('option', { value: v, selected: String(state.prefs.pollMs) === v }, [l])));
+
+  const quickOptScript = `# SysLens One-Click Safe Optimization Pack (Windows)\n# Keeps Defender, SmartScreen & Windows Update intact!\ntry { Checkpoint-Computer -Description "SysLens Optimize" -RestorePointType "MODIFY_SETTINGS" -ErrorAction Stop } catch {}\n# Game Mode On\nreg add "HKCU\\Software\\Microsoft\\GameBar" /v AutoGameModeEnabled /t REG_DWORD /d 1 /f\n# Disable Background GameDVR\nreg add "HKCU\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\GameDVR" /v AppCaptureEnabled /t REG_DWORD /d 0 /f\n# Disable Mouse Acceleration\nreg add "HKCU\\Control Panel\\Mouse" /v MouseSpeed /t REG_SZ /d 0 /f\n# Show File Extensions\nreg add "HKCU\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced" /v HideFileExt /t REG_DWORD /d 0 /f\n# Win32 Long Paths (requires Admin)\nreg add "HKLM\\SYSTEM\\CurrentControlSet\\Control\\FileSystem" /v LongPathsEnabled /t REG_DWORD /d 1 /f\n# Update Defender Signatures\ntry { Update-MpSignature -ErrorAction SilentlyContinue } catch {}\nWrite-Host "Done! Restart Explorer or PC for full effect."`;
+
+  const body = el('div', { class: 'stack' }, [
+    el('label', { class: 'stack', style: { gap: '4px' } }, [el('span', { class: 'text-sm muted', text: 'Monochrome Surface Finish' }), surfSel]),
+    el('label', { class: 'stack', style: { gap: '4px' } }, [el('span', { class: 'text-sm muted', text: 'Interface Density' }), denSel]),
+    el('label', { class: 'stack', style: { gap: '4px' } }, [el('span', { class: 'text-sm muted', text: 'Telemetry Refresh Interval' }), pollSel]),
+    el('div', { class: 'perm-row' }, [
+      el('div', { class: 'perm-meta' }, [
+        el('div', { class: 'perm-title', text: 'All-in-One Safe Optimize Script (.ps1)' }),
+        el('div', { class: 'perm-desc', text: 'Game Mode, GameDVR Off, raw mouse, file extensions, long paths + Defender signature update + Restore Point.' }),
+      ]),
+      el('button', { type: 'button', class: 'btn btn-sm btn-primary', onClick: () => ctx.downloadText('SysLens-Quick-Optimize.ps1', quickOptScript) }, ['Download']),
+    ]),
+  ]);
+
+  showDetailModal('Customize & Optimize', [body], [
+    el('button', { type: 'button', class: 'btn btn-sm btn-danger', onClick: () => { localStorage.clear(); toast('Local preferences cleared — reload to reset.', 'info'); dlg.close(); } }, ['Reset Data']),
+    el('button', { type: 'button', class: 'btn btn-sm btn-ghost', onClick: () => dlg.close() }, ['Cancel']),
+    el('button', {
+      type: 'button',
+      class: 'btn btn-sm btn-primary',
+      onClick: () => {
+        applyPrefs({ surface: surfSel.value, density: denSel.value, pollMs: Number(pollSel.value) });
+        if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+        if (state.live && state.prefs.pollMs > 0) pollTimer = setInterval(pollLoop, state.prefs.pollMs);
+        dlg.close();
+        toast('Customization saved.', 'ok');
+      },
+    }, ['Save']),
+  ]);
+}
+
+function runBootSplash() {
+  const splash = document.getElementById('boot-splash');
+  if (!splash) return;
+  const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const dismiss = () => splash.classList.add('is-done');
+  splash.addEventListener('click', dismiss, { once: true });
+  if (reduced) { dismiss(); return; }
+  const st = document.getElementById('boot-status');
+  const steps = ['INITIALIZING CORE', 'BINDING TELEMETRY', 'SECURITY CHECK', 'READY'];
+  steps.forEach((txt, i) => setTimeout(() => { if (st) st.textContent = txt; }, i * 240));
+  setTimeout(dismiss, 1080);
+}
+
 function bindChrome() {
+  const savedPrefs = loadStoredJson('syslens-prefs-v1');
+  if (savedPrefs) applyPrefs(savedPrefs);
+  updateAccountUi();
+  runBootSplash();
   const savedTheme = localStorage.getItem('syslens-theme');
   const initialTheme = normalizeTheme(savedTheme);
   document.documentElement.dataset.theme = initialTheme;
@@ -1623,7 +1718,9 @@ function bindChrome() {
     toast(state.sfxEnabled ? 'Sound effects enabled' : 'Sound effects muted', 'info');
   });
   document.getElementById('btn-cmd')?.addEventListener('click', openCommandPalette);
-  document.getElementById('btn-jarvis-fab')?.addEventListener('click', () => ctx.navigate('jarvis'));
+  document.getElementById('btn-customize')?.addEventListener('click', openCustomizeModal);
+  document.getElementById('btn-auth')?.addEventListener('click', () => openAuthModal(ctx));
+  document.getElementById('btn-syslens-ai-fab')?.addEventListener('click', () => ctx.navigate('syslens-ai'));
   document.getElementById('btn-pause')?.addEventListener('click', (e) => {
     state.paused = !state.paused;
     e.currentTarget.setAttribute('aria-pressed', String(state.paused));
@@ -1635,7 +1732,7 @@ function bindChrome() {
   document.getElementById('btn-suggest')?.addEventListener('click', () => ctx.openSupportModal('suggest'));
   document.getElementById('star-bar-support')?.addEventListener('click', () => ctx.openSupportModal('support'));
   const starBar = document.getElementById('star-bar');
-  if (starBar && !localStorage.getItem('syslens-starbar-dismissed')) {
+  if (starBar && !isOwnerBuild() && !localStorage.getItem('syslens-starbar-dismissed')) {
     starBar.hidden = false;
   }
   document.getElementById('star-bar-dismiss')?.addEventListener('click', () => {
@@ -1662,7 +1759,7 @@ function bindChrome() {
       openCommandPalette();
     } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'j') {
       e.preventDefault();
-      ctx.navigate('jarvis');
+      ctx.navigate('syslens-ai');
     } else if (e.key === 'Escape' && state.treemapFullscreen) {
       state.treemapFullscreen = false;
       render();
@@ -1737,8 +1834,8 @@ async function init() {
     await initWebLiveMode();
   }
   render();
-  if (!state.live && !state.consent) {
-    ctx.openPermissionsModal({ firstRun: true });
+  if (!state.live && !state.consent && !isOwnerBuild()) {
+    setTimeout(() => ctx.openPermissionsModal({ firstRun: true }), 1150);
   }
 }
 
