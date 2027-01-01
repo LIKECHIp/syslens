@@ -1,6 +1,6 @@
 // SysLens Application Controller (ES Module, Zero Dependencies)
-import { CREATOR_CONFIG, DEMO_APPS, DEMO_JUNK, DEMO_STARTUP, DEMO_TWEAKS, SOFTWARE_CATALOG, clearEl, el, formatBytes, formatSpeed, makeDemoScan } from './data.js';
-import { scanFileListToTree } from './treemap.js';
+import { CREATOR_CONFIG, SOFTWARE_CATALOG, clearEl, el, formatBytes, formatSpeed } from './data.js';
+import { scanDirectoryHandleToTree, scanFileListToTree } from './treemap.js';
 import {
   renderCleanup,
   renderCompare,
@@ -298,21 +298,121 @@ function readWebHeapSnapshot(hw) {
   };
 }
 
-async function loadDemoFallback() {
+async function collectRealWebResources() {
+  const perf = performance?.memory;
+  const rows = [];
+  if (perf) {
+    rows.push({
+      pid: 1, name: 'Active JS Heap', desc: 'Real live browser memory (performance.memory)',
+      path: location.origin, wsBytes: perf.usedJSHeapSize || 0, privateBytes: perf.totalJSHeapSize || 0,
+      virtualBytes: perf.jsHeapSizeLimit || 0, cpuSec: Number((performance.now() / 1000).toFixed(1)),
+      handles: document.getElementsByTagName('*').length, threads: navigator.hardwareConcurrency || 4,
+      priority: 'Normal', responding: true, isSystem: false, webResource: true,
+    });
+  }
+  try {
+    const entries = performance.getEntriesByType('resource') || [];
+    entries.slice(-60).forEach((e, idx) => {
+      let shortName = e.name;
+      try { const u = new URL(e.name); shortName = u.pathname.split('/').pop() || u.hostname; } catch {}
+      const bytes = e.decodedBodySize || e.transferSize || 0;
+      rows.push({
+        pid: idx + 10, name: shortName, desc: `${e.initiatorType || 'resource'} · ${Math.round(e.duration || 0)}ms`,
+        path: e.name, wsBytes: bytes, privateBytes: e.transferSize || bytes,
+        virtualBytes: e.encodedBodySize || bytes, cpuSec: Number(((e.duration || 0) / 1000).toFixed(2)),
+        handles: 0, threads: 1, priority: 'Normal', responding: true, isSystem: false, webResource: true,
+      });
+    });
+  } catch {}
+  rows.sort((a, b) => b.wsBytes - a.wsBytes);
+  return rows;
+}
+
+async function scanRealWebStorage() {
+  const out = [];
+  // 1. Origin Quota (navigator.storage.estimate)
+  try {
+    if (navigator.storage?.estimate) {
+      const est = await navigator.storage.estimate();
+      out.push({
+        id: 'origin_quota', name: 'Browser Origin Quota', cat: 'Storage',
+        path: location.origin, desc: `Real site storage usage out of ${formatBytes(est.quota || 0)} quota.`,
+        exists: true, sizeBytes: est.usage || 0, fileCount: 1, webReadOnly: true,
+      });
+    }
+  } catch {}
+  // 2. Cache API
+  try {
+    if ('caches' in window) {
+      const keys = await caches.keys();
+      let bytes = 0; let count = 0;
+      for (const k of keys) {
+        const c = await caches.open(k);
+        const reqs = await c.keys();
+        count += reqs.length;
+      }
+      out.push({
+        id: 'cache_api', name: 'Cache API Stores', cat: 'Browser',
+        path: `${keys.length} cache bucket(s)`, desc: 'Real offline/asset cache buckets stored by this web app.',
+        exists: true, sizeBytes: bytes, fileCount: count, webCleanable: true,
+      });
+    }
+  } catch {}
+  // 3. localStorage exact UTF-16 byte size
+  try {
+    let lsBytes = 0;
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i) || '';
+      lsBytes += (k.length + (localStorage.getItem(k) || '').length) * 2;
+    }
+    out.push({
+      id: 'local_storage', name: 'localStorage Data', cat: 'Browser',
+      path: `${localStorage.length} key(s) on ${location.hostname}`, desc: 'Saved theme & local preferences. Safe to reset.',
+      exists: true, sizeBytes: lsBytes, fileCount: localStorage.length, webCleanable: true,
+    });
+  } catch {}
+  // 4. sessionStorage exact byte size
+  try {
+    let ssBytes = 0;
+    for (let i = 0; i < sessionStorage.length; i++) {
+      const k = sessionStorage.key(i) || '';
+      ssBytes += (k.length + (sessionStorage.getItem(k) || '').length) * 2;
+    }
+    out.push({
+      id: 'session_storage', name: 'sessionStorage Data', cat: 'Browser',
+      path: `${sessionStorage.length} key(s) in current tab`, desc: 'Temporary per-tab state.',
+      exists: true, sizeBytes: ssBytes, fileCount: sessionStorage.length, webCleanable: true,
+    });
+  } catch {}
+  // 5. IndexedDB databases list
+  try {
+    if (indexedDB?.databases) {
+      const dbs = await indexedDB.databases();
+      out.push({
+        id: 'indexed_db', name: 'IndexedDB Databases', cat: 'Browser',
+        path: `${dbs.length} database(s)`, desc: dbs.length ? dbs.map((d) => d.name).join(', ') : 'No IndexedDB databases created on this origin.',
+        exists: true, sizeBytes: 0, fileCount: dbs.length, webReadOnly: true,
+      });
+    }
+  } catch {}
+  return out;
+}
+
+async function initWebLiveMode() {
   state.live = false;
   const hw = await probeBrowserHardware();
   state.info = {
     platform: hw.platform,
     osName: hw.osName,
     arch: hw.arch,
-    hostname: 'THIS-BROWSER',
+    hostname: location.hostname || 'THIS-DEVICE',
     cpuName: `${hw.cpuCores}-Core Processor (${hw.arch})`,
     cpuCores: hw.cpuCores,
     isAdmin: false,
     powerPlan: hw.battery.present ? (hw.battery.charging ? 'Charging / AC' : 'Battery Power') : 'Browser Runtime',
     battery: hw.battery,
     gpus: [{ name: hw.gpuName, driver: 'WebGL', dedicatedMB: 0 }],
-    pagefiles: ['Managed by OS (run local launcher for exact pagefile.sys)'],
+    pagefiles: ['Managed by OS (use native runner for exact pagefile.sys)'],
     hasWinget: false,
     hasBrew: false,
     uptimeSec: Math.round(performance.now() / 1000),
@@ -321,16 +421,20 @@ async function loadDemoFallback() {
   for (let i = 0; i < 6; i++) {
     pushTelemetry(readWebHeapSnapshot(hw));
   }
-  state.processes = state.telemetry.topPullers.map((p) => ({ ...p, virtualBytes: p.wsBytes, priority: 'Normal', responding: true, isSystem: false, desc: 'Live browser tab memory (run local server to see all OS processes)' }));
-  state.tweaks = DEMO_TWEAKS.map((t) => ({ ...t }));
-  state.junk = DEMO_JUNK.map((j) => ({ ...j }));
-  state.installedApps = DEMO_APPS.map((a) => ({ ...a }));
-  state.startupApps = DEMO_STARTUP.map((s) => ({ ...s }));
-  state.scan = makeDemoScan();
-  state.treemapStack = [state.scan.tree];
-  addLog('INIT', `Web Live probe active: ${hw.cpuCores} cores, ~${hw.ramGB} GB RAM, ${hw.gpuName}.`);
+  state.processes = await collectRealWebResources();
+  state.totalMemBytes = state.telemetry?.memory?.totalBytes || 1;
+  state.junk = await scanRealWebStorage();
+  state.installedApps = [];
+  state.startupApps = [];
+  state.scan = null;
+  state.treemapStack = [];
+  try {
+    const twCat = await apiGet('./data/tweaks-catalog.json');
+    state.tweaks = asArr(twCat);
+  } catch { state.tweaks = []; }
+  addLog('INIT', `Web Live active: ${hw.cpuCores} cores, ~${hw.ramGB} GB RAM, ${hw.gpuName}.`);
   if (pollTimer) clearInterval(pollTimer);
-  pollTimer = setInterval(() => {
+  pollTimer = setInterval(async () => {
     if (state.paused || document.hidden || state.live) return;
     pushTelemetry(readWebHeapSnapshot(hw));
     if (state.route === 'overview' || state.route === 'hardware') render();
@@ -404,9 +508,35 @@ const ctx = {
     state.dnsLoading = true;
     render();
     try {
-      const d = await apiGet('/api/dns/benchmark');
-      state.dnsResults = asArr(d.results);
-      toast('DNS ping benchmark complete!', 'ok');
+      if (state.live) {
+        const d = await apiGet('/api/dns/benchmark');
+        state.dnsResults = asArr(d.results);
+        toast('DNS ping benchmark complete!', 'ok');
+      } else {
+        // Real HTTPS DoH latency benchmark right from the browser!
+        const endpoints = [
+          { id: 'Cloudflare', name: 'Cloudflare Fast', primary: '1.1.1.1', secondary: '1.0.0.1', url: 'https://cloudflare-dns.com/dns-query' },
+          { id: 'Google', name: 'Google Public DNS', primary: '8.8.8.8', secondary: '8.8.4.4', url: 'https://dns.google/resolve?name=example.com&type=A' },
+          { id: 'Quad9', name: 'Quad9 Security', primary: '9.9.9.9', secondary: '149.112.112.112', url: 'https://dns.quad9.net/dns-query' },
+          { id: 'AdGuard_Ads_Trackers', name: 'AdGuard AdBlock', primary: '94.140.14.14', secondary: '94.140.15.15', url: 'https://dns.adguard-dns.com/dns-query' },
+        ];
+        const results = [];
+        for (const ep of endpoints) {
+          let latencyMs = -1;
+          try {
+            const ctrl = new AbortController();
+            const timer = setTimeout(() => ctrl.abort(), 2500);
+            const t0 = performance.now();
+            await fetch(ep.url, { mode: 'no-cors', cache: 'no-store', signal: ctrl.signal });
+            latencyMs = Math.round(performance.now() - t0);
+            clearTimeout(timer);
+          } catch {}
+          results.push({ id: ep.id, name: ep.name, primary: ep.primary, secondary: ep.secondary, latencyMs });
+        }
+        results.sort((a, b) => (a.latencyMs >= 0 ? a.latencyMs : 9999) - (b.latencyMs >= 0 ? b.latencyMs : 9999));
+        state.dnsResults = results;
+        toast('Measured real HTTPS DoH latency from this browser!', 'ok');
+      }
     } catch (e) { toast(`DNS benchmark failed: ${e.message}`, 'err'); }
     finally { state.dnsLoading = false; render(); }
   },
@@ -451,7 +581,42 @@ const ctx = {
     }
   },
 
-  openFolderPicker() {
+  async openFolderPicker() {
+    if (window.showDirectoryPicker) {
+      let handle = null;
+      let writable = false;
+      try {
+        handle = await window.showDirectoryPicker({ mode: 'readwrite' });
+        writable = true;
+      } catch (err) {
+        if (err?.name === 'AbortError') return;
+        try {
+          handle = await window.showDirectoryPicker({ mode: 'read' });
+        } catch (e2) {
+          if (e2?.name === 'AbortError') return;
+        }
+      }
+      if (handle) {
+        state.route = 'treemap';
+        state.scanning = true;
+        state.selectedNode = null;
+        state.treemapFilter = null;
+        state.scanPath = handle.name;
+        render();
+        try {
+          const data = await scanDirectoryHandleToTree(handle, { maxDepth: state.scanDepth, writable });
+          state.scan = data;
+          state.treemapStack = data.tree ? [data.tree] : [];
+          toast(`Mapped ${data.totalFiles.toLocaleString()} real files in ${data.scanMs}ms${writable ? ' (write/delete enabled)' : ' (read-only)'}`, 'ok');
+        } catch (e) {
+          toast(`Folder scan failed: ${e.message}`, 'err');
+        } finally {
+          state.scanning = false;
+          render();
+        }
+        return;
+      }
+    }
     document.getElementById('dir-fallback-input').click();
   },
 
@@ -559,6 +724,11 @@ const ctx = {
   },
 
   async confirmDeletePath(node) {
+    const canWebDelete = Boolean(state.scan?.webFs && state.scan?.handles?.has(node.path));
+    if (!state.live && !canWebDelete) {
+      toast('Re-open this folder via "Pick Folder" with write permission to delete directly.', 'warn');
+      return;
+    }
     const res = await showConfirm({
       title: node.isDir ? 'Delete Folder?' : 'Delete File?',
       bodyNodes: [
@@ -566,9 +736,29 @@ const ctx = {
         el('div', { class: 'modal-code', text: node.path }),
       ],
       okText: 'Delete Item',
-      checkbox: { label: 'Bypass Recycle Bin (delete permanently — cannot undo)', checked: false },
+      checkbox: canWebDelete ? { label: 'I confirm permanent deletion from my selected folder (File System Access API bypasses Recycle Bin).', checked: false } : { label: 'Bypass Recycle Bin (delete permanently — cannot undo)', checked: false },
     });
     if (!res.ok) return;
+    if (canWebDelete) {
+      if (!res.checked) { toast('Cancelled: confirmation checkbox required for direct web deletion.', 'warn'); return; }
+      const entry = state.scan.handles.get(node.path);
+      try {
+        await entry.parentHandle.removeEntry(entry.entryName, { recursive: entry.isDir });
+        toast(`Deleted ${node.name} from disk.`, 'ok');
+        state.selectedNode = null;
+        state.scanning = true;
+        render();
+        const data = await scanDirectoryHandleToTree(state.scan.rootHandle, { maxDepth: state.scanDepth, writable: true });
+        state.scan = data;
+        state.treemapStack = data.tree ? [data.tree] : [];
+      } catch (e) {
+        toast(`Delete failed: ${e.message}`, 'err');
+      } finally {
+        state.scanning = false;
+        render();
+      }
+      return;
+    }
     const api = await apiPost('/api/delete', { path: node.path, permanent: res.checked });
     if (api.ok) {
       toast(`Deleted ${node.name} (${api.mode})`, 'ok');
@@ -580,6 +770,11 @@ const ctx = {
   },
 
   async refreshProcesses() {
+    if (!state.live) {
+      state.processes = await collectRealWebResources();
+      if (state.route === 'processes' || state.route === 'gaming') render();
+      return;
+    }
     try {
       const data = await apiGet('/api/processes');
       state.processes = asArr(data.processes);
@@ -793,6 +988,11 @@ const ctx = {
   },
 
   async refreshJunk() {
+    if (!state.live) {
+      state.junk = await scanRealWebStorage();
+      if (state.route === 'cleanup') render();
+      return;
+    }
     try {
       const d = await apiGet('/api/junk');
       state.junk = d.items || [];
@@ -803,15 +1003,42 @@ const ctx = {
   async cleanJunk(id, name) {
     const res = await showConfirm({
       title: `Clean ${name}?`,
-      bodyNodes: ['Temporary cache files in this location will be deleted. Files currently locked by running apps are safely skipped.'],
+      bodyNodes: [state.live ? 'Temporary cache files in this location will be deleted. Files currently locked by running apps are safely skipped.' : 'Clears this real browser storage bucket on the current site origin.'],
       okText: 'Clean Now',
     });
     if (!res.ok) return;
+    if (!state.live) {
+      try {
+        if (id === 'cache_api' && 'caches' in window) {
+          const keys = await caches.keys();
+          await Promise.all(keys.map((k) => caches.delete(k)));
+        } else if (id === 'local_storage') {
+          localStorage.clear();
+        } else if (id === 'session_storage') {
+          sessionStorage.clear();
+        }
+        toast(`Cleared ${name}!`, 'ok');
+        await ctx.refreshJunk();
+      } catch (e) { toast(`Clear failed: ${e.message}`, 'err'); }
+      return;
+    }
     const r = await apiPost('/api/junk/clean', { id });
     if (r.ok) {
       toast(`Cleaned ${r.removed} items (~${formatBytes(r.freedBytes)}) · skipped ${r.skippedInUse} in use`, 'ok');
       await ctx.refreshJunk();
     } else toast(r.error || 'Clean failed', 'err');
+  },
+
+  exportUninstallerScript() {
+    const script = [
+      '# SysLens Installed Apps Exporter (Windows)',
+      'Get-ItemProperty HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*, HKLM:\\Software\\Wow6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*, HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\* -ErrorAction SilentlyContinue |',
+      '  Where-Object { $_.DisplayName } | Select-Object DisplayName, DisplayVersion, Publisher, EstimatedSize |',
+      '  Sort-Object DisplayName | Export-Csv -NoTypeInformation -Path "$HOME\\Desktop\\installed-apps.csv"',
+      'Write-Host "Saved installed-apps.csv to Desktop!" -ForegroundColor Green',
+    ].join('\n');
+    downloadFile('export-installed-apps.ps1', script, 'text/plain');
+    toast('Downloaded export-installed-apps.ps1', 'ok');
   },
 
   async refreshApps() {
@@ -1135,9 +1362,9 @@ function bindChrome() {
   document.getElementById('btn-suggest')?.addEventListener('click', () => ctx.openSupportModal('suggest'));
   document.getElementById('btn-export-snap')?.addEventListener('click', () => ctx.exportSnapshot());
   document.getElementById('detail-close')?.addEventListener('click', () => document.getElementById('detail-dialog')?.close());
-  document.getElementById('btn-retry-connect')?.addEventListener('click', () => {
+  document.getElementById('btn-retry-connect')?.addEventListener('click', async () => {
     document.getElementById('shutdown-screen').hidden = true;
-    loadDemoFallback();
+    await initWebLiveMode();
     render();
   });
 
@@ -1221,7 +1448,7 @@ async function init() {
     }, 600);
     pollTimer = setInterval(pollLoop, 2500);
   } catch {
-    await loadDemoFallback();
+    await initWebLiveMode();
   }
   render();
 }
