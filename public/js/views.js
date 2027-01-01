@@ -277,7 +277,7 @@ export function renderOverview(root, ctx) {
     return el('div', { style: { padding: '12px', borderRadius: '8px', background: 'var(--bg-input)', border: '1px solid var(--border-subtle)' } }, [
       el('div', { class: 'spread', style: { marginBottom: '8px' } }, [
         el('div', {}, [el('strong', { text: `${d.id} ` }), el('span', { class: 'muted text-sm', text: `${d.label} · ${d.fs}` })]),
-        el('button', { class: 'btn btn-sm btn-ghost', onClick: () => ctx.openDriveTreemap(d.id) }, ['Inspect', svgIcon('chevron-right', 12)]),
+        el('button', { class: 'btn btn-sm btn-ghost', onClick: () => (state.live ? ctx.openDriveTreemap(d.id) : ctx.openFolderPicker()) }, [state.live ? 'Inspect' : 'Pick Folder', svgIcon('chevron-right', 12)]),
       ]),
       el('div', { class: 'meter meter-lg' }, [el('div', { class: 'meter-fill', style: { width: `${Math.min(100, d.usedPct)}%`, background: col } })]),
       el('div', { class: 'spread text-sm muted', style: { marginTop: '6px' } }, [
@@ -306,7 +306,7 @@ export function renderOverview(root, ctx) {
             el('div', { class: 'pull-track' }, el('div', { class: 'pull-fill', style: { width: `${Math.max(2, pct)}%`, background: pct > 15 ? 'var(--mono-1)' : pct > 7 ? 'var(--mono-2)' : 'var(--mono-3)' } })),
             el('span', { class: 'num muted', style: { width: '36px' }, text: `${pct.toFixed(1)}%` }),
           ])),
-          el('td', { class: 'right' }, el('button', { class: 'btn btn-sm btn-ghost', disabled: p.pid <= 4, onClick: () => ctx.confirmKillProcess(p) }, ['End'])),
+          el('td', { class: 'right' }, state.live ? el('button', { class: 'btn btn-sm btn-ghost', disabled: p.pid <= 4, onClick: () => ctx.confirmKillProcess(p) }, ['End']) : el('span', { class: 'muted text-sm', text: 'Tab' })),
         ]);
       })),
     ]),
@@ -375,20 +375,22 @@ export function renderTreemap(root, ctx) {
     ));
   }
 
-  const driveButtons = drives.map((d) =>
+  const driveButtons = state.live ? drives.map((d) =>
     el('button', {
       class: `pill${state.scanPath === d.id ? ' active' : ''}`,
       onClick: () => doScan(d.id),
       text: `${d.id}${d.freeBytes ? ` · ${formatBytes(d.freeBytes, 0)} free` : ''}`,
     })
-  );
+  ) : [];
 
   shell.appendChild(el('div', { class: 'treemap-toolbar' }, [
     el('div', { class: 'treemap-controls' }, [
       ...driveButtons,
-      pathInput,
+      state.live ? pathInput : null,
       depthSel,
-      el('button', { class: `btn btn-sm${state.treemapFullscreen ? ' btn-primary' : ''}`, disabled: state.scanning, onClick: () => doScan(pathInput.value.trim()) }, [state.scanning ? 'Scanning…' : 'Scan']),
+      state.live
+        ? el('button', { class: `btn btn-sm${state.treemapFullscreen ? ' btn-primary' : ''}`, disabled: state.scanning, onClick: () => doScan(pathInput.value.trim()) }, [state.scanning ? 'Scanning…' : 'Scan'])
+        : el('button', { class: 'btn btn-sm btn-primary', disabled: state.scanning, onClick: () => ctx.openFolderPicker() }, [svgIcon('folder', 12), state.scanning ? 'Scanning…' : 'Select Folder / Drive']),
     ]),
     el('div', { class: 'treemap-controls' }, [
       state.treemapStack.length > 1
@@ -481,8 +483,13 @@ export function renderTreemap(root, ctx) {
     canvas,
     state.scanning ? el('div', { class: 'treemap-empty' }, [
       el('strong', { style: { color: 'var(--text-primary)', fontSize: '14px' }, text: `Scanning ${state.scanPath}…` }),
-      el('span', { class: 'text-sm muted', text: 'Mapping directory structure and largest files.' }),
-    ]) : null,
+      el('span', { class: 'text-sm muted', text: 'Mapping real directory structure and largest files.' }),
+    ]) : (!scan ? el('div', { class: 'treemap-empty' }, [
+      svgIcon('folder', 28),
+      el('strong', { style: { color: 'var(--text-primary)', fontSize: '15px' }, text: 'Select a real folder or drive to map storage' }),
+      el('span', { class: 'text-sm muted', style: { maxWidth: '420px', textAlign: 'center' }, text: 'Uses the browser File System Access API — zero files are uploaded anywhere. On Chrome/Edge, grant write access to delete files directly.' }),
+      el('button', { class: 'btn btn-primary', style: { marginTop: '8px' }, onClick: () => ctx.openFolderPicker() }, [svgIcon('folder', 13), 'Select Folder / Drive']),
+    ]) : null),
   ]);
   shell.appendChild(stage);
 
@@ -515,9 +522,9 @@ export function renderTreemap(root, ctx) {
         state.live && !scan?.localOnly
           ? el('button', { class: 'btn btn-sm', onClick: () => ctx.revealPath(sel.path) }, ['Reveal'])
           : null,
-        state.live && !scan?.localOnly
+        (state.live && !scan?.localOnly) || (scan?.canDelete && scan?.handles?.has(sel.path))
           ? el('button', { class: 'btn btn-sm btn-danger', onClick: () => ctx.confirmDeletePath(sel) }, ['Delete'])
-          : el('span', { class: 'badge badge-caution', text: 'Read-only preview' }),
+          : el('span', { class: 'badge badge-neutral', text: scan?.webFs ? 'Read-only access' : 'Select writable folder to delete' }),
       ]),
     ]));
   };
@@ -1157,8 +1164,13 @@ export function renderTweaks(root, ctx) {
           matchingBackup
             ? el('button', { class: 'btn btn-sm btn-ghost', title: `Restore ${matchingBackup.file}`, disabled: !state.live, onClick: () => ctx.restoreBackup(matchingBackup.file) }, [svgIcon('undo', 12), 'Undo'])
             : null,
-          el('button', { class: 'btn btn-sm btn-ghost', disabled: !state.live, onClick: () => ctx.applyTweak(t, true) }, ['Revert']),
-          el('button', { class: 'btn btn-sm', disabled: !state.live, onClick: () => ctx.applyTweak(t, false) }, [t.applied ? 'Re-Apply' : 'Apply']),
+          state.live ? el('button', { class: 'btn btn-sm btn-ghost', onClick: () => ctx.applyTweak(t, true) }, ['Revert']) : null,
+          state.live
+            ? el('button', { class: 'btn btn-sm', onClick: () => ctx.applyTweak(t, false) }, [t.applied ? 'Re-Apply' : 'Apply'])
+            : el('button', { class: 'btn btn-sm', onClick: () => {
+              const v = t.type === 'DWord' ? t.targetValue : `"${t.targetValue}"`;
+              ctx.copyText(`if (-not (Test-Path '${t.path}')) { New-Item -Path '${t.path}' -Force | Out-Null }; Set-ItemProperty -Path '${t.path}' -Name '${t.name}' -Value ${v} -Type ${t.type} -Force`, `Copied: ${t.title}`);
+            } }, [svgIcon('copy', 12), 'Copy Cmd']),
         ]),
       ]),
     ]);
@@ -1285,7 +1297,7 @@ export function renderGaming(root, ctx) {
   root.appendChild(el('section', { class: 'card' }, [
     el('div', { class: 'card-head' }, [
       el('h2', { class: 'card-title', text: 'DNS Latency' }),
-      el('button', { class: 'btn btn-sm', disabled: !state.live || state.dnsLoading, onClick: () => ctx.benchmarkDns() }, [svgIcon('activity', 12), state.dnsLoading ? 'Measuring…' : 'Benchmark']),
+      el('button', { class: 'btn btn-sm', disabled: state.dnsLoading, onClick: () => ctx.benchmarkDns() }, [svgIcon('activity', 12), state.dnsLoading ? 'Measuring…' : (state.live ? 'Benchmark Ping' : 'Benchmark DoH')]),
     ]),
     el('div', { class: 'dns-grid' }, dnsCards),
   ]));
@@ -1312,7 +1324,8 @@ export function renderCleanup(root, ctx) {
   ));
 
   root.appendChild(el('div', { class: 'grid-3' }, items.map((it) => {
-    const canAutoClean = it.id !== 'win_update';
+    const canAutoClean = state.live ? (it.id !== 'win_update') : Boolean(it.webCleanable);
+    const disableClean = state.live ? (it.sizeBytes === 0 && it.id !== 'delivery_opt') : (it.fileCount === 0 && it.sizeBytes === 0);
     return el('article', { class: 'card stack' }, [
       el('div', { class: 'spread' }, [
         el('div', { class: 'row', style: { gap: '6px' } }, [
@@ -1324,10 +1337,10 @@ export function renderCleanup(root, ctx) {
       el('p', { class: 'text-sm muted', style: { margin: '0' }, text: it.desc }),
       el('div', { class: 'tweak-key', text: it.path || 'N/A' }),
       el('div', { class: 'spread' }, [
-        el('span', { class: 'text-sm muted num', text: `${it.fileCount.toLocaleString()} files` }),
+        el('span', { class: 'text-sm muted num', text: `${it.fileCount.toLocaleString()} items` }),
         canAutoClean
-          ? el('button', { class: 'btn btn-sm btn-danger', disabled: !state.live || (it.sizeBytes === 0 && it.id !== 'delivery_opt'), onClick: () => ctx.cleanJunk(it.id, it.name) }, ['Clean'])
-          : el('span', { class: 'badge badge-info', text: 'Use cleanmgr' }),
+          ? el('button', { class: 'btn btn-sm btn-danger', disabled: disableClean, onClick: () => ctx.cleanJunk(it.id, it.name) }, ['Clean'])
+          : el('span', { class: 'badge badge-neutral', text: it.webReadOnly ? 'Read-only' : 'Use cleanmgr' }),
       ]),
     ]);
   })));
@@ -1365,7 +1378,7 @@ export function renderUninstaller(root, ctx) {
     state.appSearch = search.value;
     const list = (state.installedApps || []).filter((a) => !q || a.name.toLowerCase().includes(q) || (a.publisher || '').toLowerCase().includes(q));
     if (!list.length) {
-      tbody.appendChild(el('tr', {}, el('td', { colspan: '5', class: 'empty-state', text: 'No matching applications.' })));
+      tbody.appendChild(el('tr', {}, el('td', { colspan: '5', class: 'empty-state', text: state.live ? 'No matching applications.' : 'Browsers cannot read installed OS apps directly. Download the PowerShell exporter script or run Start-Windows.bat locally.' })));
       return;
     }
     for (const a of list) {
@@ -1391,8 +1404,8 @@ export function renderUninstaller(root, ctx) {
     'Uninstaller',
     'Scan, preview, and confirm leftover cleanup (sent to Recycle Bin with automatic registry backup).',
     [
-      el('button', { class: 'btn', onClick: () => ctx.exportAppsCsv() }, ['Export CSV']),
-      el('button', { class: 'btn btn-primary', onClick: () => ctx.refreshApps() }, [svgIcon('refresh', 13), 'Rescan']),
+      state.live ? el('button', { class: 'btn', onClick: () => ctx.exportAppsCsv() }, ['Export CSV']) : el('button', { class: 'btn btn-primary', onClick: () => ctx.exportUninstallerScript() }, ['Download Scanner (.ps1)']),
+      state.live ? el('button', { class: 'btn btn-primary', onClick: () => ctx.refreshApps() }, [svgIcon('refresh', 13), 'Rescan']) : null,
     ]
   ));
 
