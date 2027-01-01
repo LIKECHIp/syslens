@@ -193,12 +193,30 @@ export function renderOverview(root, ctx) {
   const arcCore = buildArcReactorCore(health.score, health.score >= 80 ? 'Optimal' : health.score >= 60 ? 'Advisory' : 'High Load', scoreColor);
   const core3dCanvas = el('canvas', { class: 'core3d-canvas', 'aria-label': 'Interactive 3D system hardware core — drag to rotate' });
   const advisorTips = buildJarvisAdvisor(state);
+  const heroAskInput = el('input', {
+    class: 'jarvis-hero-input',
+    type: 'text',
+    placeholder: 'Ask J.A.R.V.I.S. — e.g. "boost FPS safely" or "what AI model fits my RAM?"',
+    autocomplete: 'off',
+  });
 
   root.appendChild(el('section', { class: 'hero-bento' }, [
     el('div', { class: 'hero-bento-left' }, [
       el('div', { class: 'hero-eyebrow', text: `${info.hostname || 'Local'} · ${info.arch || '64-bit'} · Up ${formatUptime(t?.uptimeSec || info.uptimeSec)}` }),
       el('h1', { class: 'hero-bento-title', text: info.cpuName || 'SysLens Command Deck' }),
       el('p', { class: 'hero-msg', text: summaryLine }),
+      el('form', {
+        class: 'jarvis-hero-form',
+        onSubmit: (e) => {
+          e.preventDefault();
+          const val = heroAskInput.value.trim() || 'status';
+          state.jarvisPendingPrompt = val;
+          ctx.navigate('jarvis');
+        },
+      }, [
+        heroAskInput,
+        el('button', { type: 'submit', class: 'btn btn-sm btn-primary' }, ['Ask J.A.R.V.I.S.']),
+      ]),
       el('div', { class: 'hero-tags' }, [
         el('span', { class: 'bento-stamp', text: info.osName || 'OS' }),
         el('span', { class: 'bento-stamp', text: primaryGpu.name }),
@@ -207,12 +225,12 @@ export function renderOverview(root, ctx) {
         powerPlan ? el('span', { class: 'bento-stamp', text: `Power: ${powerPlan}` }) : null,
         battery ? el('span', { class: 'bento-stamp num', text: `Battery ${battery.percent}%${battery.charging ? ' · AC' : ''}` }) : null,
       ]),
-      el('div', { class: 'row', style: { marginTop: '10px' } }, [
+      el('div', { class: 'row', style: { marginTop: '6px' } }, [
         el('button', { class: 'btn btn-primary btn-sm', onClick: () => (state.live ? ctx.navigate('treemap') : ctx.openFolderPicker()) }, ['Scan Storage']),
         el('button', { class: 'btn btn-sm', onClick: () => ctx.navigate('power') }, ['Power & Clocks']),
         el('button', { class: 'btn btn-sm', onClick: () => ctx.navigate('security') }, ['Security']),
         el('button', { class: 'btn btn-sm', onClick: () => ctx.navigate('debloat') }, ['Debloat & Updates']),
-        el('button', { class: 'btn btn-sm btn-ghost', onClick: () => ctx.navigate('plans') }, ['Free vs Pro']),
+        el('button', { class: 'btn btn-sm btn-ghost', onClick: () => ctx.navigate('plans') }, ['Pro — $19 Once']),
         el('button', { class: 'btn btn-sm btn-ghost', title: 'Read summary aloud', onClick: () => ctx.speakBriefing(summaryLine) }, [svgIcon('volume', 13), 'Briefing']),
       ]),
     ]),
