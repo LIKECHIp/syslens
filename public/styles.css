@@ -1028,7 +1028,7 @@ dialog.cmd-modal { max-width: 560px; margin-top: 12vh; }
 .plan-list { margin: 0; padding-left: 16px; display: flex; flex-direction: column; gap: 7px; font-size: 12.5px; color: var(--text-secondary); flex: 1; }
 .plan-list li { line-height: 1.4; }
 
-/* J.A.R.V.I.S. AI Command Deck & Floating Trigger */
+/* SysLens AI Command Deck & Floating Trigger */
 .jarvis-hero-form {
   display: flex; align-items: center; gap: 8px; margin-top: 2px;
   padding: 5px 5px 5px 12px; border-radius: var(--radius-md);
@@ -1099,6 +1099,54 @@ dialog.cmd-modal { max-width: 560px; margin-top: 12vh; }
   color: var(--text-primary); font-size: 12.5px; outline: none;
 }
 .jarvis-input:focus { border-color: var(--border-strong); }
+
+/* Boot Splash Animation */
+.boot-splash {
+  position: fixed; inset: 0; z-index: 200;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--bg-canvas); cursor: pointer;
+  transition: opacity 420ms var(--ease-out), transform 420ms var(--ease-out), visibility 420ms var(--ease-out);
+}
+.boot-splash.is-done { opacity: 0; transform: scale(1.03); visibility: hidden; pointer-events: none; }
+.boot-inner { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.boot-mark-wrap {
+  width: 72px; height: 72px; border-radius: 18px;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--bg-card); border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-lg);
+  animation: bootPop 620ms var(--ease-out) both;
+}
+.boot-title {
+  font-family: var(--font-display); font-size: 16px; font-weight: 600;
+  letter-spacing: 0.34em; color: var(--text-primary);
+  padding-left: 0.34em; animation: bootFade 540ms 120ms var(--ease-out) both;
+}
+.boot-track {
+  width: 180px; height: 2px; border-radius: 99px;
+  background: var(--surface-track); overflow: hidden;
+}
+.boot-bar {
+  height: 100%; width: 0%; background: var(--mono-1);
+  animation: bootSweep 920ms var(--ease-out) forwards;
+}
+.boot-status { font-size: 10px; letter-spacing: 0.14em; color: var(--text-muted); text-transform: uppercase; }
+@keyframes bootPop { from { opacity: 0; transform: scale(0.84) translateY(8px); } to { opacity: 1; transform: scale(1) translateY(0); } }
+@keyframes bootFade { from { opacity: 0; letter-spacing: 0.5em; } to { opacity: 1; letter-spacing: 0.34em; } }
+@keyframes bootSweep { from { width: 0%; } to { width: 100%; } }
+
+/* Polished View Entry & Button Tactile Micro-interactions */
+.view-root > * { animation: viewRise 260ms var(--ease-out) both; }
+@keyframes viewRise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+.btn:active:not(:disabled), .icon-btn:active, .star-btn:active, .pill:active, .jarvis-fab:active { transform: scale(0.97); }
+.card, .kpi-card { transition: border-color var(--t-fast) var(--ease-out), transform var(--t-fast) var(--ease-out); }
+.card:hover, .kpi-card:hover { border-color: var(--border-strong); }
+
+/* Monochrome Customization Presets */
+[data-surface="carbon"] { --bg-canvas: #050506; --bg-card: #0b0b0e; --bg-elevated: #121216; --bg-sidebar: #070709; }
+[data-surface="contrast"] { --border-subtle: rgba(255, 255, 255, 0.18); --border-strong: rgba(255, 255, 255, 0.32); }
+[data-theme="light"][data-surface="contrast"] { --border-subtle: rgba(0, 0, 0, 0.18); --border-strong: rgba(0, 0, 0, 0.34); }
+[data-density="compact"] { font-size: 13px; }
+[data-density="comfortable"] { font-size: 15px; }
 
 .jarvis-fab {
   position: fixed; right: 20px; bottom: 20px; z-index: 65;
