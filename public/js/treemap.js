@@ -596,5 +596,107 @@ export function scanFileListToTree(fileList) {
     topFiles,
     tree,
     localOnly: true,
+    canDelete: false,
+  };
+}
+
+/**
+ * Real W3C File System Access API scanner (showDirectoryPicker).
+ * Retains parent directory handles so files/folders can be genuinely deleted from disk
+ * after user permission + confirmation, even on GitHub Pages / Vercel!
+ */
+export async function scanDirectoryHandleToTree(rootHandle, { maxDepth = 4, maxFiles = 25000, writable = false, onProgress = null } = {}) {
+  const t0 = performance.now();
+  const cats = {};
+  const topFiles = [];
+  const handles = new Map();
+  let totalFiles = 0;
+  let totalDirs = 0;
+  let skipped = 0;
+  let truncated = false;
+
+  const extCat = (name) => {
+    const m = name.toLowerCase().match(/\.[a-z0-9]+$/);
+    const ext = m ? m[0] : '';
+    if (['.mp4','.mkv','.mov','.avi','.webm','.m4v'].includes(ext)) return ['video', ext];
+    if (['.zip','.rar','.7z','.iso','.dmg','.tar','.gz','.xz','.esd','.wim'].includes(ext)) return ['archive', ext];
+    if (['.exe','.dll','.app','.bin','.pak','.msi','.msix'].includes(ext)) return ['app', ext];
+    if (['.sys','.log','.tmp','.dmp','.bak','.etl','.evtx'].includes(ext)) return ['system', ext];
+    if (['.png','.jpg','.jpeg','.webp','.gif','.svg','.heic','.psd','.raw'].includes(ext)) return ['image', ext];
+    if (['.mp3','.wav','.flac','.m4a','.ogg','.opus'].includes(ext)) return ['audio', ext];
+    if (['.js','.ts','.py','.html','.css','.json','.md','.cs','.go','.rs','.ps1','.sh'].includes(ext)) return ['code', ext];
+    if (['.pdf','.docx','.xlsx','.pptx','.txt','.csv'].includes(ext)) return ['doc', ext];
+    return ['other', ext];
+  };
+
+  async function walk(dirHandle, path, depth) {
+    totalDirs++;
+    const node = { name: dirHandle.name, path, isDir: true, size: 0, fileCount: 0, mtime: 0 };
+    const children = depth < maxDepth ? [] : null;
+    try {
+      for await (const [entryName, entryHandle] of dirHandle.entries()) {
+        if (totalFiles >= maxFiles) { truncated = true; break; }
+        const childPath = `${path}/${entryName}`;
+        if (writable) {
+          handles.set(childPath, { parentHandle: dirHandle, entryName, isDir: entryHandle.kind === 'directory' });
+        }
+        if (entryHandle.kind === 'file') {
+          try {
+            const f = await entryHandle.getFile();
+            const [cat, ext] = extCat(entryName);
+            totalFiles++;
+            node.fileCount++;
+            node.size += f.size;
+            cats[cat] = cats[cat] || { bytes: 0, count: 0 };
+            cats[cat].bytes += f.size;
+            cats[cat].count += 1;
+            const fn = { name: entryName, path: childPath, size: f.size, isDir: false, fileCount: 1, ext, category: cat, mtime: f.lastModified || 0 };
+            if (topFiles.length < 40 || f.size > topFiles[topFiles.length - 1].size) {
+              topFiles.push(fn);
+              topFiles.sort((a, b) => b.size - a.size);
+              if (topFiles.length > 40) topFiles.pop();
+            }
+            if (children && f.size > 0) children.push(fn);
+            if (onProgress && totalFiles % 250 === 0) onProgress(totalFiles, path);
+          } catch { skipped++; }
+        } else if (entryHandle.kind === 'directory') {
+          const ch = await walk(entryHandle, childPath, depth + 1);
+          node.size += ch.size;
+          node.fileCount += ch.fileCount;
+          if (children && ch.size > 0) children.push(ch);
+        }
+      }
+    } catch { skipped++; }
+    if (children) {
+      children.sort((a, b) => b.size - a.size);
+      if (children.length > 36) {
+        const rest = children.splice(36);
+        const rsz = rest.reduce((s, x) => s + x.size, 0);
+        const rfc = rest.reduce((s, x) => s + (x.fileCount || 1), 0);
+        if (rsz > 0) children.push({ name: `Other smaller items (${rfc} files)`, path, size: rsz, isDir: false, fileCount: rfc, ext: '', category: 'other', mtime: 0 });
+      }
+      node.children = children;
+    }
+    return node;
+  }
+
+  const tree = await walk(rootHandle, rootHandle.name, 0);
+  return {
+    rootPath: rootHandle.name,
+    rootHandle,
+    handles,
+    canDelete: writable,
+    scanMs: Math.round(performance.now() - t0),
+    totalFiles,
+    totalDirs,
+    skipped,
+    truncated,
+    driveTotal: tree.size,
+    driveFree: 0,
+    categories: cats,
+    topFiles,
+    tree,
+    localOnly: false,
+    webFs: true,
   };
 }
