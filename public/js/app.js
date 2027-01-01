@@ -14,6 +14,7 @@ import {
   renderUninstaller,
 } from './views.js';
 import { renderAiRadar, renderCompatibility } from './views-intel.js';
+import { renderDebloatUpdates, renderPlans, renderPowerTuning, renderSecurityCenter } from './modules-pro.js';
 import { playHudSfx } from './hud-widgets.js';
 
 const TOKEN = document.querySelector('meta[name="syslens-token"]')?.content || '';
@@ -73,6 +74,10 @@ const state = {
   consent: null,
   specOverride: null,
   ghStars: null,
+  powerPlans: [],
+  securityAudit: null,
+  updatesList: [],
+  selectedBloat: null,
 };
 
 let cleanupFn = null;
@@ -892,6 +897,79 @@ const ctx = {
     if (!r.ok) toast(r.error || 'Could not open location', 'err');
   },
 
+  downloadText(filename, content, type = 'text/plain;charset=utf-8') {
+    downloadFile(filename, content, type);
+    toast(`Downloaded ${filename}`, 'ok');
+  },
+
+  async refreshPowerPlans() {
+    if (!state.live) return;
+    try {
+      const d = await apiGet('/api/power');
+      state.powerPlans = asArr(d.plans);
+      if (d.activeName && state.info) state.info.powerPlan = d.activeName;
+      toast(`Loaded ${state.powerPlans.length} Windows power scheme(s).`, 'ok');
+      render();
+    } catch (e) { toast(`Power plan check failed: ${e.message}`, 'err'); }
+  },
+
+  async applyPowerProfile(p) {
+    if (!state.live) { ctx.copyText(p.script || p.guid, `Copied ${p.name} command`); return; }
+    const res = await showConfirm({
+      title: `Switch Power Plan to ${p.name}?`,
+      bodyNodes: ['Activates the selected Windows powercfg scheme immediately. Reversible anytime.'],
+      okText: 'Activate Plan',
+      okClass: 'btn-primary',
+      checkbox: { label: 'I confirm switching my active Windows power scheme.', checked: true },
+    });
+    if (!res.ok || !res.checked) return;
+    try {
+      const r = await apiPost('/api/power/set', { guid: p.guid, duplicateUltimate: p.id === 'ultimate' });
+      if (r.ok) {
+        if (state.info) state.info.powerPlan = p.name;
+        toast(`Power plan switched to ${p.name}`, 'ok');
+        await ctx.refreshPowerPlans();
+      } else { toast(r.error || 'Could not switch power plan', 'err'); }
+    } catch (e) { toast(e.message, 'err'); }
+  },
+
+  async refreshSecurityAudit() {
+    if (!state.live) return;
+    try {
+      state.securityAudit = await apiGet('/api/security');
+      toast('Read-only security & driver audit complete.', 'ok');
+      render();
+    } catch (e) { toast(`Security audit failed: ${e.message}`, 'err'); }
+  },
+
+  async refreshUpdates() {
+    if (!state.live) return;
+    try {
+      const d = await apiGet('/api/updates');
+      state.updatesList = asArr(d.updates);
+      toast(d.available ? `Found ${state.updatesList.length} update line(s).` : (d.message || 'winget not installed'), 'info');
+      render();
+    } catch (e) { toast(`Update check failed: ${e.message}`, 'err'); }
+  },
+
+  async removeSelectedBloat(ids) {
+    if (!state.live || !ids.length) return;
+    const res = await showConfirm({
+      title: `Remove ${ids.length} Preinstalled App(s)?`,
+      bodyNodes: [
+        'Removes only the checked non-essential Appx packages for your user. Protected apps (Store, Calculator, Notepad, Defender, Terminal) cannot be removed.',
+        el('div', { class: 'modal-code', text: ids.join('\n') }),
+      ],
+      okText: 'Remove Selected',
+      checkbox: { label: 'I understand removed apps can be reinstalled later from Microsoft Store.', checked: false },
+    });
+    if (!res.ok || !res.checked) return;
+    try {
+      const r = await apiPost('/api/bloatware/remove', { ids });
+      toast(r.ok ? `Removed ${r.removed || 0} package(s).` : (r.error || 'Removal failed'), r.ok ? 'ok' : 'err');
+    } catch (e) { toast(e.message, 'err'); }
+  },
+
   async copyText(text, msg = 'Copied to clipboard') {
     try { await navigator.clipboard.writeText(text); toast(msg, 'ok'); }
     catch { toast('Copy failed — select manually', 'warn'); }
@@ -1352,7 +1430,7 @@ function render() {
   const root = document.getElementById('view-root');
   updateChrome();
   switch (state.route) {
-    case 'overview': return renderOverview(root, ctx);
+    case 'overview': cleanupFn = renderOverview(root, ctx); return;
     case 'treemap': return renderTreemap(root, ctx);
     case 'processes': return renderProcesses(root, ctx);
     case 'hardware': return renderHardware(root, ctx);
@@ -1361,10 +1439,14 @@ function render() {
     case 'compare': return renderCompare(root, ctx);
     case 'tweaks': return renderTweaks(root, ctx);
     case 'gaming': return renderGaming(root, ctx);
+    case 'power': return renderPowerTuning(root, ctx);
+    case 'security': return renderSecurityCenter(root, ctx);
+    case 'debloat': return renderDebloatUpdates(root, ctx);
     case 'cleanup': return renderCleanup(root, ctx);
     case 'uninstaller': return renderUninstaller(root, ctx);
     case 'installer': return renderInstaller(root, ctx);
-    default: return renderOverview(root, ctx);
+    case 'plans': return renderPlans(root, ctx);
+    default: cleanupFn = renderOverview(root, ctx); return;
   }
 }
 
@@ -1396,9 +1478,13 @@ function openCommandPalette() {
     { label: 'Windows vs macOS Comparison', cat: 'View', run: () => ctx.navigate('compare') },
     { label: 'System Tweaks', cat: 'Optimize', run: () => ctx.navigate('tweaks') },
     { label: 'Gaming Optimization', cat: 'Optimize', run: () => ctx.navigate('gaming') },
+    { label: 'Power, Clocks & Boost Tuning', cat: 'Optimize', run: () => ctx.navigate('power') },
+    { label: 'Security & Integrity Center', cat: 'Optimize', run: () => ctx.navigate('security') },
+    { label: 'Debloat, Updates & Reminders', cat: 'Optimize', run: () => ctx.navigate('debloat') },
     { label: 'Cleanup & Health', cat: 'Optimize', run: () => ctx.navigate('cleanup') },
     { label: 'Uninstaller', cat: 'Software', run: () => ctx.navigate('uninstaller') },
     { label: 'App Installer', cat: 'Software', run: () => ctx.navigate('installer') },
+    { label: 'Desktop Suite & Plans (Free vs Pro)', cat: 'Project', run: () => ctx.navigate('plans') },
     ...driveScans,
     { label: 'Pick Local Folder for Storage Map', cat: 'Action', run: () => ctx.openFolderPicker() },
     { label: 'Toggle Dark / Light Mode', cat: 'Theme', run: () => toggleTheme() },
