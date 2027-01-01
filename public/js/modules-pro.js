@@ -467,17 +467,18 @@ export function renderPlans(root, ctx) {
       ],
     },
     {
-      name: 'SysLens Pro (Planned)',
+      name: 'SysLens Pro',
       price: '$19',
-      period: 'one-time (or $29/yr)',
-      tag: 'Roadmap',
+      period: 'one-time lifetime license',
+      tag: 'Best Value · Early Access',
       featured: true,
       items: [
+        'Pay once, own forever — zero forced subscription',
         'Code-signed standalone .EXE (no SmartScreen friction)',
         'Automated System Restore Points & rollback history',
         'Game Session auto-profiler (restores after exit)',
         'Scheduled winget & driver reminder digests',
-        'Encrypted multi-PC tweak & profile cloud sync',
+        'J.A.R.V.I.S. AI multi-PC profile cloud sync',
         'Priority gaming & AI workstation preset packs',
       ],
     },
@@ -510,9 +511,40 @@ export function renderPlans(root, ctx) {
       el('ul', { class: 'plan-list' }, tier.items.map((it) => el('li', { text: it }))),
       tier.price === '$0'
         ? el('a', { class: 'btn btn-sm btn-primary full-w', href: CREATOR_CONFIG.zipUrl, target: '_blank', rel: 'noopener noreferrer' }, ['Use Free Now'])
-        : el('button', { class: 'btn btn-sm btn-ghost full-w', onClick: () => ctx.openSupportModal('suggest') }, ['Join Interest / Suggest']),
+        : tier.featured
+          ? el('button', { class: 'btn btn-sm btn-primary full-w', onClick: () => ctx.openSupportModal('suggest') }, ['Reserve $19 Pro Early Access'])
+          : el('button', { class: 'btn btn-sm btn-ghost full-w', onClick: () => ctx.openSupportModal('suggest') }, ['Request Studio License']),
     ])
   )));
+
+  const matrix = [
+    ['Real Browser Telemetry & 3D Core', 'Included', 'Included', 'Included'],
+    ['Storage Treemap (Folder Picker)', 'Included', 'Included + Fast C:\\ EXE', 'Included + Fleet'],
+    ['45+ Tweaks, Power & Security Scripts', 'Included', 'Auto-apply + Rollback', 'White-label'],
+    ['240+ App Bundler', '.ps1 / .sh scripts', 'Signed .EXE bundler', 'Custom brand pack'],
+    ['J.A.R.V.I.S. AI Assistant', 'Local + BYOK Free Key', 'Multi-PC Sync', 'Client Audit Exports'],
+    ['Updates & Commercial Use', 'Personal / Open-Source', 'Lifetime Updates', 'Commercial Kit'],
+  ];
+  root.appendChild(el('div', { class: 'card' }, [
+    el('div', { class: 'card-head' }, [el('h3', { class: 'card-title', text: 'Plan Comparison — Transparent Open-Core Model' })]),
+    el('div', { class: 'table-wrap' }, [
+      el('table', { class: 'data-table' }, [
+        el('thead', {}, el('tr', {}, [
+          el('th', { text: 'Capability' }),
+          el('th', { text: 'Free ($0)' }),
+          el('th', { text: 'Pro ($19 Once)' }),
+          el('th', { text: 'Studio ($79/yr)' }),
+        ])),
+        el('tbody', {}, matrix.map((row) => el('tr', {}, row.map((cell, i) =>
+          el('td', { class: i === 2 ? 'cell-primary' : (i === 0 ? 'cell-primary' : 'muted'), text: cell })
+        )))),
+      ]),
+    ]),
+    el('div', { class: 'perm-note' }, [
+      el('strong', { style: { color: 'var(--text-primary)' }, text: 'Creator payment note: ' }),
+      'Checkout is intentionally not wired to any placeholder payment link yet. To accept live $19 Pro orders cleanly, attach Gumroad, Lemon Squeezy, Stripe, Razorpay, or UPI inside CREATOR_CONFIG (public/js/data.js).',
+    ]),
+  ]));
 
   root.appendChild(el('div', { class: 'card stack' }, [
     el('h3', { class: 'card-title', text: 'How SysLens Earns Cleanly (No Ads, No Bundled Bloat)' }),
