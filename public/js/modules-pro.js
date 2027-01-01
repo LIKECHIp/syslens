@@ -1,4 +1,4 @@
-// SysLens v5 Pro Modules: Power & Clocks, Security & Integrity, Debloat & Updates, Plans & Jarvis Advisor
+// SysLens v5 Pro Modules: Power & Clocks, Security & Integrity, Debloat & Updates, Plans & Smart Advisor
 import { CREATOR_CONFIG, clearEl, el, formatBytes } from './data.js';
 import { evaluateHardwareSpecs } from './intel.js';
 import { svgIcon } from './views.js';
@@ -99,7 +99,7 @@ function moduleBanner(imgSrc, kicker, title, desc, actions = []) {
   ]);
 }
 
-export function buildJarvisAdvisor(state) {
+export function buildSmartAdvisor(state) {
   const tips = [];
   const hw = evaluateHardwareSpecs(state);
   if (!state.scan) {
@@ -478,7 +478,7 @@ export function renderPlans(root, ctx) {
         'Automated System Restore Points & rollback history',
         'Game Session auto-profiler (restores after exit)',
         'Scheduled winget & driver reminder digests',
-        'J.A.R.V.I.S. AI multi-PC profile cloud sync',
+        'SysLens AI multi-PC profile cloud sync',
         'Priority gaming & AI workstation preset packs',
       ],
     },
@@ -522,7 +522,7 @@ export function renderPlans(root, ctx) {
     ['Storage Treemap (Folder Picker)', 'Included', 'Included + Fast C:\\ EXE', 'Included + Fleet'],
     ['45+ Tweaks, Power & Security Scripts', 'Included', 'Auto-apply + Rollback', 'White-label'],
     ['240+ App Bundler', '.ps1 / .sh scripts', 'Signed .EXE bundler', 'Custom brand pack'],
-    ['J.A.R.V.I.S. AI Assistant', 'Local + BYOK Free Key', 'Multi-PC Sync', 'Client Audit Exports'],
+    ['SysLens AI Assistant', 'Local + BYOK Free Key', 'Multi-PC Sync', 'Client Audit Exports'],
     ['Updates & Commercial Use', 'Personal / Open-Source', 'Lifetime Updates', 'Commercial Kit'],
   ];
   root.appendChild(el('div', { class: 'card' }, [
