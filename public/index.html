@@ -11,12 +11,12 @@
   <meta property="og:type" content="website" />
   <meta property="og:title" content="SysLens by Opal — System Monitor, Disk Treemap & Optimizer" />
   <meta property="og:description" content="Inspect hardware telemetry, map disk storage visually, compare Windows vs macOS, check PC compatibility for games & local AI, and bundle 240+ apps." />
-  <meta property="og:url" content="https://syslens-opal.vercel.app/" />
+  <meta property="og:url" content="https://likechip.github.io/syslens/" />
   <meta name="twitter:card" content="summary" />
   <meta name="twitter:title" content="SysLens by Opal" />
   <meta name="twitter:description" content="Minimal monochrome system monitor, disk treemap, optimizer & AI API directory for Windows and macOS." />
   <title>SysLens by Opal — System Monitor, Disk Treemap &amp; Optimizer</title>
-  <link rel="canonical" href="https://syslens-opal.vercel.app/" />
+  <link rel="canonical" href="https://likechip.github.io/syslens/" />
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -25,7 +25,7 @@
     "author": { "@type": "Person", "name": "Opal" },
     "operatingSystem": "Windows, macOS, Web",
     "applicationCategory": "UtilitiesApplication",
-    "url": "https://syslens-opal.vercel.app/",
+    "url": "https://likechip.github.io/syslens/",
     "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
     "description": "Minimal monochrome system monitor, disk treemap visualizer, optimizer, compatibility checker, and app installer."
   }
@@ -36,6 +36,24 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
+  <!-- Boot Intro Splash Animation (click to skip, respects prefers-reduced-motion) -->
+  <div id="boot-splash" class="boot-splash" role="status" aria-label="Starting SysLens">
+    <div class="boot-inner">
+      <div class="boot-mark-wrap">
+        <svg class="boot-mark" viewBox="0 0 24 24" width="44" height="44" aria-hidden="true">
+          <rect x="2" y="2" width="11.5" height="13" rx="2" fill="var(--mono-1)"/>
+          <rect x="15.5" y="2" width="6.5" height="7" rx="1.5" fill="var(--mono-3)"/>
+          <rect x="15.5" y="11" width="6.5" height="4" rx="1.25" fill="var(--mono-2)"/>
+          <rect x="2" y="17" width="7.5" height="5" rx="1.5" fill="var(--mono-4)"/>
+          <rect x="11.5" y="17" width="10.5" height="5" rx="1.5" fill="var(--mono-5)"/>
+        </svg>
+      </div>
+      <div class="boot-title">SYSLENS</div>
+      <div class="boot-track"><div class="boot-bar"></div></div>
+      <div class="boot-status mono" id="boot-status">INITIALIZING CORE</div>
+    </div>
+  </div>
+
   <div class="app-shell" id="app-shell">
     <!-- Quiet Top Bar -->
     <header class="topbar" role="banner">
@@ -105,6 +123,13 @@
           </button>
         </div>
 
+        <button type="button" class="icon-btn" id="btn-customize" title="Customize & Optimize" aria-label="Customize appearance and behavior">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        </button>
+        <button type="button" class="star-btn" id="btn-auth" title="Account & License" aria-label="Sign in or manage account">
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20a8 8 0 0 1 16 0"/></svg>
+          <span class="star-btn-lbl" id="btn-auth-label">Sign In</span>
+        </button>
         <button type="button" class="icon-btn" id="btn-pause" title="Pause / Resume live polling" aria-pressed="false" aria-label="Pause live updates">
           <svg id="icon-pause" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
         </button>
@@ -137,9 +162,9 @@
 
         <div class="nav-group">
           <div class="nav-group-label">Intelligence</div>
-          <button type="button" class="nav-item" data-route="jarvis">
+          <button type="button" class="nav-item" data-route="syslens-ai">
             <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></svg>
-            <span>J.A.R.V.I.S. AI</span>
+            <span>SysLens AI</span>
           </button>
           <button type="button" class="nav-item" data-route="compatibility">
             <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
@@ -331,15 +356,16 @@
     </div>
   </div>
 
-  <!-- Floating J.A.R.V.I.S. AI Trigger -->
-  <button type="button" class="jarvis-fab" id="btn-jarvis-fab" title="Open J.A.R.V.I.S. AI (Ctrl+J)" aria-label="Open J.A.R.V.I.S. AI">
+  <!-- Floating SysLens AI Trigger -->
+  <button type="button" class="jarvis-fab" id="btn-syslens-ai-fab" title="Open SysLens AI (Ctrl+J)" aria-label="Open SysLens AI">
     <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></svg>
-    <span>J.A.R.V.I.S.</span>
+    <span>SYSLENS AI</span>
   </button>
 
   <!-- Toast Stack -->
   <div id="toast-region" class="toast-region" aria-live="polite" aria-atomic="true"></div>
 
+  <script src="js/owner-flags.js"></script>
   <script type="module" src="js/app.js"></script>
 </body>
 </html>
