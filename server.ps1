@@ -1902,6 +1902,98 @@ try {
           Send-Json -Stream $stream -Status 200 -Json (ConvertTo-JsonSafe @{ ok = $true; count = $ids.Count; message = 'Launched winget installer window' })
         }
       }
+      elseif ($route -eq '/api/power' -and $method -eq 'GET') {
+        $plans = @()
+        $activeName = ''
+        $rawList = & powercfg /list 2>$null
+        foreach ($ln in $rawList) {
+          if ($ln -match 'GUID:\s*([0-9a-fA-F-]{36})\s+\(([^)]+)\)(\s*\*)?') {
+            $isAct = [bool]$Matches[3]
+            if ($isAct) { $activeName = $Matches[2] }
+            $plans += @{ guid = $Matches[1]; name = $Matches[2]; active = $isAct }
+          }
+        }
+        Send-Json -Stream $stream -Status 200 -Json (ConvertTo-JsonSafe @{ plans = $plans; activeName = $activeName })
+      }
+      elseif ($route -eq '/api/power/set' -and $method -eq 'POST') {
+        $guid = ([string]$bodyObj.guid).Trim()
+        if ($guid -notmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$') {
+          Send-Json -Stream $stream -Status 400 -Json '{"ok":false,"error":"Invalid power scheme GUID"}'
+        } else {
+          if ($bodyObj.duplicateUltimate) {
+            $dup = (& powercfg -duplicatescheme $guid 2>&1) | Out-String
+            if ($dup -match 'GUID:\s*([0-9a-fA-F-]{36})') { $guid = $Matches[1] }
+          }
+          & powercfg /setactive $guid 2>&1 | Out-Null
+          $ok = ($LASTEXITCODE -eq 0)
+          Send-Json -Stream $stream -Status 200 -Json (ConvertTo-JsonSafe @{ ok = $ok; guid = $guid; error = if ($ok) { '' } else { 'powercfg failed' } })
+        }
+      }
+      elseif ($route -eq '/api/security' -and $method -eq 'GET') {
+        # Strictly read-only security & driver health audit (never disables Defender or AV)
+        $def = @{ available = $false; realTime = $false; avEnabled = $false; sigAge = -1 }
+        try {
+          $mp = Get-MpComputerStatus -ErrorAction Stop
+          $def = @{
+            available = $true
+            realTime = [bool]$mp.RealTimeProtectionEnabled
+            avEnabled = [bool]$mp.AntivirusEnabled
+            behavior = [bool]$mp.BehaviorMonitorEnabled
+            sigAge = [int]$mp.AntivirusSignatureAge
+          }
+        } catch {}
+        $fw = @()
+        try {
+          foreach ($f in (Get-NetFirewallProfile -ErrorAction Stop)) {
+            $fw += @{ name = [string]$f.Name; enabled = [bool]$f.Enabled; inbound = [string]$f.DefaultInboundAction }
+          }
+        } catch {}
+        $uacVal = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' -Name EnableLUA -ErrorAction SilentlyContinue).EnableLUA
+        $ssVal = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer' -Name SmartScreenEnabled -ErrorAction SilentlyContinue).SmartScreenEnabled
+        $badDev = @()
+        try {
+          foreach ($dv in (Get-PnpDevice -ErrorAction Stop | Where-Object { $_.Status -ne 'OK' -and $_.Status -ne 'Unknown' } | Select-Object -First 15)) {
+            $badDev += @{ name = [string]$dv.FriendlyName; class = [string]$dv.Class; status = [string]$dv.Status }
+          }
+        } catch {}
+        Send-Json -Stream $stream -Status 200 -Json (ConvertTo-JsonSafe @{
+          defender = $def
+          firewall = $fw
+          uacEnabled = ($uacVal -eq 1)
+          smartScreen = if ($ssVal) { [string]$ssVal } else { 'Default' }
+          problemDevices = $badDev
+        })
+      }
+      elseif ($route -eq '/api/updates' -and $method -eq 'GET') {
+        $wg = Get-Command winget -ErrorAction SilentlyContinue
+        if (-not $wg) {
+          Send-Json -Stream $stream -Status 200 -Json '{"available":false,"updates":[],"message":"winget is not installed on this machine."}'
+        } else {
+          $lines = (& winget upgrade --accept-source-agreements 2>$null) | Where-Object { $_ -and $_.Trim().Length -gt 5 } | Select-Object -First 40
+          $items = @()
+          foreach ($ln in $lines) { $items += @{ raw = $ln.Trim(); name = $ln.Trim(); version = '' } }
+          Send-Json -Stream $stream -Status 200 -Json (ConvertTo-JsonSafe @{ available = $true; updates = $items })
+        }
+      }
+      elseif ($route -eq '/api/bloatware/remove' -and $method -eq 'POST') {
+        $safeAllow = @(
+          'Microsoft.3DBuilder','Microsoft.Microsoft3DViewer','Microsoft.WindowsFeedbackHub','Microsoft.GetHelp',
+          'Microsoft.Getstarted','Microsoft.BingNews','Microsoft.BingWeather','Microsoft.BingSearch',
+          'Microsoft.WindowsMaps','Microsoft.People','Microsoft.MicrosoftSolitaireCollection','Microsoft.Todos',
+          'Microsoft.PowerAutomateDesktop','Clipchamp.Clipchamp','Microsoft.ZuneVideo','Microsoft.ZuneMusic'
+        )
+        $reqIds = @($bodyObj.ids | ForEach-Object { [string]$_ })
+        $removed = 0
+        foreach ($id in $reqIds) {
+          if ($safeAllow -contains $id) {
+            try {
+              Get-AppxPackage -Name $id -ErrorAction SilentlyContinue | Remove-AppxPackage -ErrorAction SilentlyContinue
+              $removed++
+            } catch {}
+          }
+        }
+        Send-Json -Stream $stream -Status 200 -Json (ConvertTo-JsonSafe @{ ok = $true; removed = $removed })
+      }
       elseif ($route -eq '/api/suggestions' -and $method -eq 'POST') {
         $cat = ([string]$bodyObj.category).Trim()
         $ttl = ([string]$bodyObj.title).Trim()
