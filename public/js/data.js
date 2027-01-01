@@ -1,4 +1,4 @@
-// SysLens Shared Utilities, Palette, Cross-OS Profiles, Software Catalog & Demo Fallback
+// SysLens Shared Utilities, Palette, Cross-OS Profiles & Software Catalog
 
 export const CATEGORY_META = {
   video:   { label: 'Video & Media',    color: '#92929c', soft: '#b4b4bc' },
@@ -247,6 +247,7 @@ export const CREATOR_CONFIG = {
   githubUser: 'LIKECHIp',
   repoUrl: 'https://github.com/LIKECHIp/syslens',
   webUrl: 'https://syslens-opal.vercel.app/',
+  cloudflareUrl: 'https://syslens-opal.opal-apps.workers.dev/',
   pagesUrl: 'https://likechip.github.io/syslens/',
   zipUrl: 'https://github.com/LIKECHIp/syslens/archive/refs/heads/main.zip',
   issuesUrl: 'https://github.com/LIKECHIp/syslens/issues/new',
@@ -256,116 +257,3 @@ export const CREATOR_CONFIG = {
   githubSponsors: '',
   upiId: '',
 };
-
-export const DEMO_TWEAKS = [
-  { id: 'game_mode', category: 'Gaming', safety: 'Safe', scope: 'HKCU', title: 'Windows Game Mode', description: 'Prevents background driver updates during fullscreen gaming.', path: 'HKCU:\\Software\\Microsoft\\GameBar', name: 'AutoGameModeEnabled', currentValue: '1', targetValue: '1', defaultValue: '0', applied: true, requiresPermission: false, macEquiv: 'macOS Game Mode (automatic)' },
-  { id: 'hags', category: 'Gaming', safety: 'Safe', scope: 'HKLM', title: 'Hardware-Accelerated GPU Scheduling', description: 'Offloads VRAM scheduling queue from CPU to GPU.', path: 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers', name: 'HwSchMode', currentValue: '1', targetValue: '2', defaultValue: '1', applied: false, requiresPermission: true, macEquiv: 'Metal command queues' },
-  { id: 'game_dvr', category: 'Gaming', safety: 'Safe', scope: 'HKCU', title: 'Disable Background Game DVR', description: 'Stops silent replay buffering to reclaim GPU/RAM headroom.', path: 'HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\GameDVR', name: 'AppCaptureEnabled', currentValue: '0', targetValue: '0', defaultValue: '1', applied: true, requiresPermission: false, macEquiv: 'No always-on capture daemon' },
-  { id: 'mouse_accel', category: 'Gaming', safety: 'Safe', scope: 'HKCU', title: 'Disable Mouse Acceleration', description: 'Consistent 1:1 pointer precision for aiming.', path: 'HKCU:\\Control Panel\\Mouse', name: 'MouseSpeed', currentValue: '0', targetValue: '0', defaultValue: '1', applied: true, requiresPermission: false, macEquiv: 'com.apple.mouse.scaling -1' },
-  { id: 'telemetry_level', category: 'Privacy', safety: 'Caution', scope: 'HKLM', title: 'Limit Telemetry to Required', description: 'Reduces background DiagTrack diagnostic uploads.', path: 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\DataCollection', name: 'AllowTelemetry', currentValue: '3', targetValue: '1', defaultValue: '3', applied: false, requiresPermission: true, macEquiv: 'Analytics & Improvements Off' },
-  { id: 'file_ext', category: 'UI & Explorer', safety: 'Safe', scope: 'HKCU', title: 'Always Show File Extensions', description: 'Reveals full extensions (.exe, .pdf, .zip) in Explorer.', path: 'HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced', name: 'HideFileExt', currentValue: '0', targetValue: '0', defaultValue: '1', applied: true, requiresPermission: false, macEquiv: 'AppleShowAllExtensions true' },
-  { id: 'long_paths', category: 'Performance', safety: 'Safe', scope: 'HKLM', title: 'Enable Win32 Long Paths', description: 'Supports paths over 260 characters for dev tools and Git.', path: 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\FileSystem', name: 'LongPathsEnabled', currentValue: '0', targetValue: '1', defaultValue: '0', applied: false, requiresPermission: true, macEquiv: 'APFS native long paths' },
-  { id: 'win32_prio', category: 'Gaming', safety: 'Advanced', scope: 'HKLM', title: 'Win32 Priority Separation (0x26)', description: 'Favors short, fixed foreground CPU quanta for gaming.', path: 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\PriorityControl', name: 'Win32PrioritySeparation', currentValue: '2', targetValue: '38', defaultValue: '2', applied: false, requiresPermission: true, macEquiv: 'User-Interactive QoS' },
-];
-
-export const DEMO_JUNK = [
-  { id: 'user_temp', name: 'User Temp Folder', cat: 'System', path: 'C:\\Users\\Demo\\AppData\\Local\\Temp', desc: 'Extracted installers and scratch files (Demo).', exists: true, sizeBytes: 418 * 1024 ** 2, fileCount: 642 },
-  { id: 'shader_dx', name: 'DirectX Shader Cache', cat: 'Gaming', path: 'C:\\Users\\Demo\\AppData\\Local\\D3DSCache', desc: 'Compiled DirectX shaders (rebuilt automatically).', exists: true, sizeBytes: 1.2 * 1024 ** 3, fileCount: 84 },
-  { id: 'chrome_cache', name: 'Chrome Web Cache', cat: 'Browser', path: 'C:\\Users\\Demo\\AppData\\Local\\Google\\Chrome\\Cache', desc: 'Cached scripts and images (Demo).', exists: true, sizeBytes: 620 * 1024 ** 2, fileCount: 1412 },
-  { id: 'npm_cache', name: 'npm Dev Cache', cat: 'Dev', path: 'C:\\Users\\Demo\\AppData\\Local\\npm-cache', desc: 'Downloaded Node.js package tarballs (Demo).', exists: true, sizeBytes: 890 * 1024 ** 2, fileCount: 3180 },
-  { id: 'crash_dumps', name: 'Crash Dumps', cat: 'System', path: 'C:\\Users\\Demo\\AppData\\Local\\CrashDumps', desc: 'Post-mortem crash dump files (Demo).', exists: true, sizeBytes: 195 * 1024 ** 2, fileCount: 7 },
-  { id: 'win_update', name: 'Windows Update Cache', cat: 'Windows', path: 'C:\\Windows\\SoftwareDistribution\\Download', desc: 'Downloaded update packages (manage via cleanmgr).', exists: true, sizeBytes: 1.4 * 1024 ** 3, fileCount: 215 },
-];
-
-export const DEMO_APPS = [
-  { id: 'd1', name: 'Visual Studio Code', publisher: 'Microsoft', version: '1.96.0', scope: 'Current User', sizeBytes: 392 * 1024 ** 2, installLocation: 'C:\\Program Files\\Microsoft VS Code', uninstallString: 'demo' },
-  { id: 'd2', name: 'Steam', publisher: 'Valve Corporation', version: '2.10', scope: 'System (32-bit)', sizeBytes: 1.8 * 1024 ** 3, installLocation: 'C:\\Program Files (x86)\\Steam', uninstallString: 'demo' },
-  { id: 'd3', name: 'OBS Studio', publisher: 'OBS Project', version: '31.0', scope: 'System (64-bit)', sizeBytes: 420 * 1024 ** 2, installLocation: 'C:\\Program Files\\obs-studio', uninstallString: 'demo' },
-  { id: 'd4', name: '7-Zip', publisher: 'Igor Pavlov', version: '24.09', scope: 'System (64-bit)', sizeBytes: 6 * 1024 ** 2, installLocation: 'C:\\Program Files\\7-Zip', uninstallString: 'demo' },
-  { id: 'd5', name: 'Discord', publisher: 'Discord Inc.', version: '1.0.9175', scope: 'Current User', sizeBytes: 310 * 1024 ** 2, installLocation: 'C:\\Users\\Demo\\AppData\\Local\\Discord', uninstallString: 'demo' },
-];
-
-export const DEMO_STARTUP = [
-  { name: 'SecurityHealth', scope: 'System (HKLM)', command: 'C:\\Windows\\system32\\SecurityHealthSystray.exe', location: 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run' },
-  { name: 'Discord', scope: 'User (HKCU)', command: 'C:\\Users\\Demo\\AppData\\Local\\Discord\\Update.exe --processStart Discord.exe', location: 'HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run' },
-];
-
-// Fallback Demo Data (ONLY used if opened directly as file:// without server.ps1 or server_macos.py)
-export function makeDemoScan() {
-  const gb = 1024 ** 3;
-  const mb = 1024 ** 2;
-  const tree = {
-    name: 'C:\\ (Demo Snapshot)',
-    path: 'C:\\',
-    isDir: true,
-    size: 59.1 * gb,
-    fileCount: 18420,
-    children: [
-      {
-        name: 'Games & Steam', path: 'C:\\Games', isDir: true, size: 22.4 * gb, fileCount: 3820,
-        children: [
-          { name: 'CyberCity_2077_Textures.pak', path: 'C:\\Games\\CyberCity\\Textures.pak', isDir: false, size: 11.2 * gb, ext: '.pak', category: 'app', fileCount: 1 },
-          { name: 'ShaderCache.bin', path: 'C:\\Games\\CyberCity\\ShaderCache.bin', isDir: false, size: 4.1 * gb, ext: '.bin', category: 'app', fileCount: 1 },
-          { name: 'cutscene_intro_4k.mp4', path: 'C:\\Games\\CyberCity\\cutscene_intro_4k.mp4', isDir: false, size: 3.6 * gb, ext: '.mp4', category: 'video', fileCount: 1 },
-          { name: 'audio_en_lossless.flac', path: 'C:\\Games\\CyberCity\\audio_en_lossless.flac', isDir: false, size: 2.1 * gb, ext: '.flac', category: 'audio', fileCount: 1 },
-          { name: 'runtime_assets.dll', path: 'C:\\Games\\CyberCity\\runtime_assets.dll', isDir: false, size: 1.4 * gb, ext: '.dll', category: 'app', fileCount: 1 },
-        ],
-      },
-      {
-        name: 'Windows', path: 'C:\\Windows', isDir: true, size: 15.8 * gb, fileCount: 9240,
-        children: [
-          { name: 'System32', path: 'C:\\Windows\\System32', isDir: true, size: 7.4 * gb, fileCount: 4100, children: [
-            { name: 'ntoskrnl_bundle.sys', path: 'C:\\Windows\\System32\\ntoskrnl_bundle.sys', isDir: false, size: 3.2 * gb, ext: '.sys', category: 'system', fileCount: 1 },
-            { name: 'DriverStore.cab', path: 'C:\\Windows\\System32\\DriverStore.cab', isDir: false, size: 4.2 * gb, ext: '.cab', category: 'archive', fileCount: 1 },
-          ]},
-          { name: 'WinSxS', path: 'C:\\Windows\\WinSxS', isDir: true, size: 5.9 * gb, fileCount: 3800, children: [
-            { name: 'component_store.dat', path: 'C:\\Windows\\WinSxS\\component_store.dat', isDir: false, size: 5.9 * gb, ext: '.dat', category: 'system', fileCount: 1 },
-          ]},
-          { name: 'SoftwareDistribution.etl', path: 'C:\\Windows\\SoftwareDistribution.etl', isDir: false, size: 2.5 * gb, ext: '.etl', category: 'system', fileCount: 1 },
-        ],
-      },
-      {
-        name: 'Users', path: 'C:\\Users', isDir: true, size: 12.9 * gb, fileCount: 3120,
-        children: [
-          { name: 'screen_recording_4k.mkv', path: 'C:\\Users\\Demo\\Videos\\screen_recording_4k.mkv', isDir: false, size: 4.6 * gb, ext: '.mkv', category: 'video', fileCount: 1 },
-          { name: 'Win11_24H2_x64.iso', path: 'C:\\Users\\Demo\\Downloads\\Win11_24H2_x64.iso', isDir: false, size: 4.3 * gb, ext: '.iso', category: 'archive', fileCount: 1 },
-          { name: 'photos_raw_trip.zip', path: 'C:\\Users\\Demo\\Pictures\\photos_raw_trip.zip', isDir: false, size: 1.9 * gb, ext: '.zip', category: 'archive', fileCount: 1 },
-          { name: 'projects_workspace', path: 'C:\\Users\\Demo\\Code', isDir: true, size: 1.2 * gb, fileCount: 2400, children: [
-            { name: 'bundle.js', path: 'C:\\Users\\Demo\\Code\\bundle.js', isDir: false, size: 700 * mb, ext: '.js', category: 'code', fileCount: 1 },
-            { name: 'assets.png', path: 'C:\\Users\\Demo\\Code\\assets.png', isDir: false, size: 500 * mb, ext: '.png', category: 'image', fileCount: 1 },
-          ]},
-          { name: 'annual_report.pdf', path: 'C:\\Users\\Demo\\Documents\\annual_report.pdf', isDir: false, size: 900 * mb, ext: '.pdf', category: 'doc', fileCount: 1 },
-        ],
-      },
-      { name: 'pagefile.sys (Virtual RAM)', path: 'C:\\pagefile.sys', isDir: false, size: 8.0 * gb, ext: '.sys', category: 'system', fileCount: 1 },
-    ],
-  };
-  return {
-    rootPath: 'C:\\',
-    scanMs: 42,
-    totalFiles: 18420,
-    totalDirs: 2104,
-    skipped: 0,
-    truncated: false,
-    driveTotal: 105.8 * gb,
-    driveFree: 46.7 * gb,
-    categories: {
-      app: { bytes: 16.7 * gb, count: 1420 },
-      system: { bytes: 19.6 * gb, count: 8110 },
-      archive: { bytes: 10.4 * gb, count: 94 },
-      video: { bytes: 8.2 * gb, count: 41 },
-      audio: { bytes: 2.1 * gb, count: 130 },
-      doc: { bytes: 0.9 * gb, count: 420 },
-      code: { bytes: 0.7 * gb, count: 6500 },
-      image: { bytes: 0.5 * gb, count: 1705 },
-    },
-    topFiles: [
-      { name: 'CyberCity_2077_Textures.pak', path: 'C:\\Games\\CyberCity\\Textures.pak', size: 11.2 * gb, category: 'app', ext: '.pak' },
-      { name: 'pagefile.sys (Virtual RAM)', path: 'C:\\pagefile.sys', size: 8.0 * gb, category: 'system', ext: '.sys' },
-      { name: 'component_store.dat', path: 'C:\\Windows\\WinSxS\\component_store.dat', size: 5.9 * gb, category: 'system', ext: '.dat' },
-      { name: 'screen_recording_4k.mkv', path: 'C:\\Users\\Demo\\Videos\\screen_recording_4k.mkv', size: 4.6 * gb, category: 'video', ext: '.mkv' },
-      { name: 'Win11_24H2_x64.iso', path: 'C:\\Users\\Demo\\Downloads\\Win11_24H2_x64.iso', size: 4.3 * gb, category: 'archive', ext: '.iso' },
-    ],
-    tree,
-  };
-}
