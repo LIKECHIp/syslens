@@ -15,6 +15,7 @@ import {
 } from './views.js';
 import { renderAiRadar, renderCompatibility } from './views-intel.js';
 import { renderDebloatUpdates, renderPlans, renderPowerTuning, renderSecurityCenter } from './modules-pro.js';
+import { renderJarvis } from './jarvis.js';
 import { playHudSfx } from './hud-widgets.js';
 
 const TOKEN = document.querySelector('meta[name="syslens-token"]')?.content || '';
@@ -78,6 +79,9 @@ const state = {
   securityAudit: null,
   updatesList: [],
   selectedBloat: null,
+  jarvisMessages: null,
+  jarvisShowSettings: false,
+  jarvisPendingPrompt: null,
 };
 
 let cleanupFn = null;
@@ -549,6 +553,8 @@ const ctx = {
     render();
   },
   render,
+  toast,
+  applyTheme: (theme) => applyTheme(theme),
   registerCleanup(fn) { cleanupFn = fn; },
   buildCurrentSnapshot,
 
@@ -1434,6 +1440,7 @@ function render() {
     case 'treemap': return renderTreemap(root, ctx);
     case 'processes': return renderProcesses(root, ctx);
     case 'hardware': return renderHardware(root, ctx);
+    case 'jarvis': cleanupFn = renderJarvis(root, ctx); return;
     case 'compatibility': return renderCompatibility(root, ctx);
     case 'ai-radar': return renderAiRadar(root, ctx);
     case 'compare': return renderCompare(root, ctx);
@@ -1473,6 +1480,7 @@ function openCommandPalette() {
     { label: 'Storage Map', cat: 'View', run: () => ctx.navigate('treemap') },
     { label: 'Task Manager', cat: 'View', run: () => ctx.navigate('processes') },
     { label: 'Hardware & Memory', cat: 'View', run: () => ctx.navigate('hardware') },
+    { label: 'J.A.R.V.I.S. AI Assistant (Ctrl+J)', cat: 'Intel', run: () => ctx.navigate('jarvis') },
     { label: 'System Compatibility', cat: 'Intel', run: () => ctx.navigate('compatibility') },
     { label: 'AI API Directory', cat: 'Intel', run: () => ctx.navigate('ai-radar') },
     { label: 'Windows vs macOS Comparison', cat: 'View', run: () => ctx.navigate('compare') },
@@ -1615,6 +1623,7 @@ function bindChrome() {
     toast(state.sfxEnabled ? 'Sound effects enabled' : 'Sound effects muted', 'info');
   });
   document.getElementById('btn-cmd')?.addEventListener('click', openCommandPalette);
+  document.getElementById('btn-jarvis-fab')?.addEventListener('click', () => ctx.navigate('jarvis'));
   document.getElementById('btn-pause')?.addEventListener('click', (e) => {
     state.paused = !state.paused;
     e.currentTarget.setAttribute('aria-pressed', String(state.paused));
@@ -1651,6 +1660,9 @@ function bindChrome() {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
       e.preventDefault();
       openCommandPalette();
+    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'j') {
+      e.preventDefault();
+      ctx.navigate('jarvis');
     } else if (e.key === 'Escape' && state.treemapFullscreen) {
       state.treemapFullscreen = false;
       render();
