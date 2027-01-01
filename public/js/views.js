@@ -14,6 +14,8 @@ import {
 import { TreemapRenderer, getMonoCategoryTone } from './treemap.js';
 import { drawMultiLineChart, drawRadarChart, drawRingGauge } from './charts.js';
 import { buildArcReactorCore, buildHudDial, buildRadarScope } from './hud-widgets.js';
+import { mountCore3D } from './core3d.js';
+import { buildJarvisAdvisor } from './modules-pro.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -189,28 +191,71 @@ export function renderOverview(root, ctx) {
   }
 
   const arcCore = buildArcReactorCore(health.score, health.score >= 80 ? 'Optimal' : health.score >= 60 ? 'Advisory' : 'High Load', scoreColor);
-  const radarScope = buildRadarScope(pullers, totalRam);
+  const core3dCanvas = el('canvas', { class: 'core3d-canvas', 'aria-label': 'Interactive 3D system hardware core — drag to rotate' });
+  const advisorTips = buildJarvisAdvisor(state);
 
-  root.appendChild(el('section', { class: 'hero-deck' }, [
+  root.appendChild(el('section', { class: 'hero-bento' }, [
+    el('div', { class: 'hero-bento-left' }, [
+      el('div', { class: 'hero-eyebrow', text: `${info.hostname || 'Local'} · ${info.arch || '64-bit'} · Up ${formatUptime(t?.uptimeSec || info.uptimeSec)}` }),
+      el('h1', { class: 'hero-bento-title', text: info.cpuName || 'SysLens Command Deck' }),
+      el('p', { class: 'hero-msg', text: summaryLine }),
+      el('div', { class: 'hero-tags' }, [
+        el('span', { class: 'bento-stamp', text: info.osName || 'OS' }),
+        el('span', { class: 'bento-stamp', text: primaryGpu.name }),
+        el('span', { class: 'bento-stamp num', text: `${t?.counts?.processes || 0} active` }),
+        info.screenInfo ? el('span', { class: 'bento-stamp num', text: info.screenInfo }) : null,
+        powerPlan ? el('span', { class: 'bento-stamp', text: `Power: ${powerPlan}` }) : null,
+        battery ? el('span', { class: 'bento-stamp num', text: `Battery ${battery.percent}%${battery.charging ? ' · AC' : ''}` }) : null,
+      ]),
+      el('div', { class: 'row', style: { marginTop: '10px' } }, [
+        el('button', { class: 'btn btn-primary btn-sm', onClick: () => (state.live ? ctx.navigate('treemap') : ctx.openFolderPicker()) }, ['Scan Storage']),
+        el('button', { class: 'btn btn-sm', onClick: () => ctx.navigate('power') }, ['Power & Clocks']),
+        el('button', { class: 'btn btn-sm', onClick: () => ctx.navigate('security') }, ['Security']),
+        el('button', { class: 'btn btn-sm', onClick: () => ctx.navigate('debloat') }, ['Debloat & Updates']),
+        el('button', { class: 'btn btn-sm btn-ghost', onClick: () => ctx.navigate('plans') }, ['Free vs Pro']),
+        el('button', { class: 'btn btn-sm btn-ghost', title: 'Read summary aloud', onClick: () => ctx.speakBriefing(summaryLine) }, [svgIcon('volume', 13), 'Briefing']),
+      ]),
+    ]),
+    el('div', { class: 'hero-bento-right' }, [
+      core3dCanvas,
+      el('div', { class: 'core3d-overlay' }, [
+        el('div', { class: 'core3d-score' }, [
+          el('span', { class: 'core3d-lbl', text: 'HEALTH' }),
+          el('span', { class: 'core3d-val num', style: { color: scoreColor }, text: `${health.score}` }),
+        ]),
+        el('span', { class: 'core3d-hint', text: 'Drag 3D core to orbit' }),
+      ]),
+    ]),
+  ]));
+
+  // Smart Jarvis Advisor Bento Strip
+  if (advisorTips.length) {
+    root.appendChild(el('section', { class: 'advisor-grid', 'aria-label': 'Smart system recommendations' }, advisorTips.map((tip) =>
+      el('article', { class: 'advisor-card' }, [
+        el('div', { class: 'advisor-tag', text: tip.tag }),
+        el('div', { class: 'advisor-title', text: tip.title }),
+        el('div', { class: 'advisor-body', text: tip.body }),
+        el('button', {
+          class: 'btn btn-sm btn-ghost advisor-cta',
+          onClick: () => (tip.action === 'override' ? ctx.openSpecOverrideModal() : ctx.navigate(tip.route)),
+        }, [tip.cta, svgIcon('arrow-right', 12)]),
+      ])
+    )));
+  }
+
+  // Secondary compact health/memory radar strip
+  const radarScope = buildRadarScope(pullers, totalRam);
+  root.appendChild(el('section', { class: 'hero-deck', style: { marginTop: '0' } }, [
     el('div', { class: 'hero-core-card' }, [
       arcCore,
       el('div', { class: 'hero-info' }, [
-        el('div', { class: 'hero-eyebrow', text: `${info.hostname || 'Local'} · ${info.arch || '64-bit'} · Up ${formatUptime(t?.uptimeSec || info.uptimeSec)}` }),
-        el('h1', { class: 'hero-heading', text: info.cpuName || 'System Overview' }),
-        el('p', { class: 'hero-msg', text: summaryLine }),
-        el('div', { class: 'hero-tags' }, [
-          el('span', { class: 'bento-stamp', text: info.osName || 'OS' }),
-          el('span', { class: 'bento-stamp', text: primaryGpu.name }),
-          el('span', { class: 'bento-stamp num', text: `${t?.counts?.processes || 0} processes` }),
-          powerPlan ? el('span', { class: 'bento-stamp', text: `Power: ${powerPlan}` }) : null,
-          battery ? el('span', { class: 'bento-stamp num', text: `Battery ${battery.percent}%${battery.charging ? ' · AC' : ''}` }) : null,
-        ]),
-        el('div', { class: 'row', style: { marginTop: '6px' } }, [
-          el('button', { class: 'btn btn-primary btn-sm', onClick: () => ctx.navigate('treemap') }, ['Storage Map']),
-          el('button', { class: 'btn btn-sm', onClick: () => ctx.navigate('gaming') }, ['Gaming']),
+        el('div', { class: 'hero-eyebrow', text: 'SYSTEM POSTURE & OPTIMIZATION SUITE' }),
+        el('div', { class: 'row', style: { marginTop: '4px' } }, [
+          el('button', { class: 'btn btn-sm', onClick: () => ctx.navigate('gaming') }, ['Gaming Mode']),
+          el('button', { class: 'btn btn-sm', onClick: () => ctx.navigate('tweaks') }, ['45 Tweaks']),
+          el('button', { class: 'btn btn-sm', onClick: () => ctx.navigate('installer') }, ['App Bundler']),
           el('button', { class: 'btn btn-sm', onClick: () => ctx.navigate('compatibility') }, ['Compatibility']),
-          el('button', { class: 'btn btn-sm', onClick: () => ctx.navigate('ai-radar') }, ['AI Directory']),
-          el('button', { class: 'btn btn-sm btn-ghost', title: 'Read summary aloud', onClick: () => ctx.speakBriefing(summaryLine) }, [svgIcon('volume', 13), 'Summary']),
+          el('button', { class: 'btn btn-sm', onClick: () => ctx.navigate('ai-radar') }, ['AI APIs']),
         ]),
       ]),
     ]),
@@ -329,6 +374,11 @@ export function renderOverview(root, ctx) {
     ]),
   ]));
 
+  const destroy3D = mountCore3D(core3dCanvas, () => ({
+    cpuPct: state.telemetry?.cpu?.usagePct ?? cpuPct,
+    ramPct: state.telemetry?.memory?.loadPct ?? ramPct,
+  }));
+
   requestAnimationFrame(() => {
     drawMultiLineChart(mainChart, [
       { label: 'CPU %', color: 'var(--mono-1)', values: state.history.cpu, fill: true, dash: [] },
@@ -336,6 +386,7 @@ export function renderOverview(root, ctx) {
       { label: 'Commit %', color: 'var(--mono-4)', values: state.history.commit, dash: [2, 3] },
     ], { height: 190, maxVal: 100, unit: '%' });
   });
+  return destroy3D;
 }
 
 /* ========================= 2. STORAGE MAP (TREEMAP) ========================= */
